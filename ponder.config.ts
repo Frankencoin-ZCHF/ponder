@@ -192,7 +192,7 @@ export default createConfig({
 		StablecoinBridge: {
 			chain: mainnet.name,
 			abi: StablecoinBridgeV2ABI,
-			address: addr[mainnet.id].stablecoinBridgeCHFAU,
+			address: [addr[mainnet.id].stablecoinBridgeCHFAU, addr[mainnet.id].stablecoinBridgeVCHF, addr[mainnet.id].stablecoinBridgeXCHF],
 			// Conservative known protocol start; narrow to verified creation block before deployment.
 			startBlock: block[mainnet.id].frankencoin,
 		},
