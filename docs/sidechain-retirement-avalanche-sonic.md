@@ -39,17 +39,23 @@ Avalanche and Sonic are being retired.
       ZCHF today (`isMinter` is false).
 - **`CCIPGovernance`** (`0x3b5f...2fb`) wraps `CCIPAdmin` and uses the same FCS `BridgedVotes`.
 
-### Consequence for retirement
+### Lane removal and governance are independent
 
-When the lanes are removed, vote syncs stop. The vote snapshot on Avalanche and Sonic is then
-**frozen**.
+Lane removal (`applyRemoveChain`) only changes the token pool, which gates token transfers
+(`lockOrBurn` and `releaseOrMint`). Vote syncs are plain CCIP messages without tokens:
 
-- Only addresses that were qualified at the last sync can still propose or veto on that chain.
-- Those holders need native gas (AVAX and S) to veto in time.
-- The 7 day (21 day for admin transfer) delays only protect us if someone qualified is watching.
+- `GovernanceSender.pushVotes()` on mainnet is permissionless (`external payable`) and sends
+  `new Client.EVMTokenAmount[](0)`. The legacy path and the FCS path (`MainnetVotes.pushFCSVotes`)
+  work the same way.
+- `BridgedGovernance._ccipReceive()` checks only the source chain selector and the sender address.
+  It does not depend on the token pool.
+- On-chain, the mainnet, Avalanche and Sonic CCIP routers all list each other as supported, and
+  both `BridgedGovernance` contracts accept the mainnet `GovernanceSender` (`0xFD23...76EB`).
 
-Mainnet does not depend on this. For a lane to work again, the mainnet pool must also accept the
-remote chain and remote pool. Mainnet's own `CCIPAdmin` guards that with the same delays and vetoes.
+So after lane removal anyone can still sync votes to Avalanche and Sonic by paying the CCIP fee.
+Holders can then propose or veto on the sidechain `CCIPAdmin` and minter contracts, with the same
+delays. A sidechain proposal such as `proposeAddChain` still needs the mainnet pool to accept the
+lane, and mainnet's own `CCIPAdmin` guards that with the same delays and vetoes.
 
 ## On-chain state (2026-12-02)
 
@@ -60,24 +66,50 @@ Read from public RPCs with `cast`.
 | ZCHF supply on the sidechains         | Avalanche 16.67 ZCHF, Sonic 4.00 ZCHF (`totalSupply`).                                                                      |
 | Sidechain pool                        | `BurnMintTokenPool 1.5.1`, registered as a minter (`isMinter(pool)` is true) on both chains.                                |
 | Pool owner                            | `CCIPAdmin` (`0xdE4c...484E`), which is also set as `tokenPool` there.                                                      |
-| Mainnet lane limits                   | Outbound to both chains is disabled (0). Inbound from them is capped at 100 ZCHF, refilling 5 ZCHF/h.                       |
-| Sidechain lane limits                 | Outbound to mainnet is 100,000 ZCHF at 5,000 ZCHF/h. Inbound from mainnet is disabled.                                      |
+| Mainnet lane limits                   | Outbound to both chains: rate limiter disabled, i.e. **unlimited**. Inbound from them: enabled, capped at 100 ZCHF, refilling 5 ZCHF/h. |
+| Sidechain lane limits                 | Outbound to mainnet: enabled, 100,000 ZCHF at 5,000 ZCHF/h. Inbound from mainnet: rate limiter disabled, i.e. **unlimited**. |
 | Supported chains                      | Both selectors are still supported on the mainnet pool. The sidechain pools only support mainnet.                           |
 | Mainnet pool                          | `BurnMintTokenPool 1.5.1` (not lock/release). Inbound from a sidechain mints on mainnet, bounded by the 100 ZCHF cap.       |
 | Legacy minter proposal fee and period | 1000 ZCHF and 14 days on both chains.                                                                                       |
 | FCS minter proposal fee and period    | 1200 ZCHF and 60 days on both chains.                                                                                       |
 
+Pending on mainnet `CCIPAdmin` (`0x2527...Ef8`), proposed 2026-11-28 through `CCIPGovernance`:
+
+- `removeChain` Avalanche: enactable from 2026-12-05 22:56 UTC.
+- `removeChain` Sonic: enactable from 2026-12-05 22:57 UTC.
+
+Until then both lanes work in the sidechain-to-mainnet direction (see below).
+
 Not yet known:
+- The `QUORUM` value. The `QUORUM()` call reverts on `BridgedGovernance`.
 
-- Whether the lane-removal proposal is already made on mainnet. Check `ProposalMade` on
-  `0x2527...Ef8` (the public RPC refuses archive log queries, so an Alchemy key is needed).
-- Which holders are qualified on the sidechains, and the `QUORUM` value. The `QUORUM()` call
-  reverts on `BridgedGovernance`.
+Rate limiter note: in a Chainlink `RateLimiter`, `isEnabled = false` means no limit applies.
+Capacity 0 and rate 0 with `isEnabled = true` is rejected (`InvalidRateLimitRate`, checked with an
+`eth_call` on the Avalanche pool). The smallest working limit is enabled with capacity 2 and rate 1
+(wei), which blocks any real transfer.
 
-Because inbound from mainnet is already disabled on the sidechains, nobody can bring 1000 ZCHF
-over. That closes the minter-proposal path, apart from the 16.67 and 4.00 ZCHF holders.
-The mainnet inbound cap (100 ZCHF, 5 ZCHF/h) is what limits damage from a compromised sidechain
-until the lanes are removed.
+## Sending between mainnet and the sidechains
+
+Both directions work today:
+
+- **Mainnet to a sidechain:** mainnet burns, the sidechain pool mints. Unlimited on both ends.
+- **Sidechain to mainnet:** the sidechain pool burns, mainnet mints, bounded by the mainnet inbound
+  cap (100 ZCHF, 5 ZCHF/h).
+
+Until the mainnet removal is enacted (from 2026-12-05 22:56 UTC), the mainnet inbound cap is what
+limits damage from a compromised sidechain.
+
+After the mainnet removal is enacted, the sidechain pool still lists mainnet as a destination
+and mainnet no longer accepts the chains. A transfer sent from a sidechain then burns there, and
+the delivery on mainnet fails. The tokens are not minted on mainnet unless the lane is added back.
+To avoid this:
+
+- Set the sidechain outbound limiter to enabled with capacity 2 and rate 1 using `applyRateLimit`
+  (immediate, any qualified voter). Setting it to 0 or disabled would make it unlimited.
+- Or remove mainnet on the sidechain `CCIPAdmin` as well (7 day delay).
+
+Also consider limiting mainnet to sidechain (enabled, capacity 2, rate 1) now, since it is
+unlimited until the removal is enacted.
 
 ## Risk model
 
@@ -89,12 +121,12 @@ Once the lanes are gone, a sidechain cannot affect the protocol. The remaining r
 2. **An existing privileged role is abused.** The pool is a minter. If the pool is pointed to a
    malicious remote pool, or admin or owner moves (`AdminTransferred`), it could mint. This still
    needs a lane to be dangerous, otherwise the damage stays on the sidechain.
-3. **A new minter on the sidechain.** The supplies (16.67 and 4.00 ZCHF) are far below the 1000
-   (legacy) and 1200 (FCS) ZCHF fees, so both paths are closed in practice. A minter
-   approved there would also only inflate local supply. The FCS `MinterGovernance` path still
-   needs checking.
-4. **Frozen governance with nobody watching.** A proposal can only be vetoed by a frozen-snapshot
-   voter. If nobody monitors, a proposal passes unchallenged after the delay.
+3. **A new minter on the sidechain.** Mainnet to sidechain is unlimited until the removal is
+   enacted, so someone could bridge over the 1000 (legacy) or 1200 (FCS) ZCHF fee. The proposal
+   then needs to survive the 14 day (legacy) or 60 day (FCS) veto period. A minter approved there
+   would only inflate local supply, and after lane removal it cannot be bridged out.
+4. **Sidechain governance with nobody watching.** Votes can still be synced, so governance stays
+   usable. If nobody monitors, a proposal passes unchallenged after its delay.
 5. **Fake or odd supply on explorers and aggregators.** A reputation problem, not a financial one.
 
 ## What to watch
@@ -146,8 +178,8 @@ Adding `OwnershipTransferred` is a cheap safety net.
 - The Etherscan v2 API (`module=logs&action=getLogs`, one key for many chains) is a fine second
   source or cross-check. Check that it covers Avalanche (43114) and Sonic (146) and its rate limits
   before relying on it.
-- Since vetoes need qualified voters on the sidechain, the alert should name the veto path
-  (`denyMinter`, `CCIPAdmin.deny`) and the proposal deadline.
+- Vetoing on a sidechain needs a vote sync from mainnet and gas on that chain. The alert should
+  name the veto path (`denyMinter`, `CCIPAdmin.deny`) and the proposal deadline.
 
 ## Consequences of removing the chains from Ponder
 
@@ -165,16 +197,14 @@ Adding `OwnershipTransferred` is a cheap safety net.
 
 ## Open questions
 
-1. Who holds enough votes (more than `QUORUM`) at the last sync? Is the association's multisig
-   among them and does it hold gas on both chains? That is the sidechain veto path.
-2. Should the last vote sync before lane removal be timed so the frozen snapshot is a good one?
-3. Is the lane-removal proposal already made on mainnet, and when can it be enacted?
-4. Should the frozen history stay visible in the API, or can those chains be cut from charts?
-5. Which alert channel should the watcher use?
+1. Is the lane-removal proposal already made on mainnet, and when can it be enacted?
+2. Does the association keep gas (AVAX and S) and a ready veto script for both chains?
+3. Should the frozen history stay visible in the API, or can those chains be cut from charts?
+4. Which alert channel should the watcher use?
 
 ## Next steps
 
-1. Answer the open questions, in particular 1 and 3.
+1. Answer the open questions.
 2. Look up the `TokenAdminRegistry` address on Avalanche and Sonic.
 3. Export the final supply and balance snapshots for both chains.
 4. Build the watcher and run it alongside Ponder for a while.
