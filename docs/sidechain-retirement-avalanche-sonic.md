@@ -108,6 +108,10 @@ To avoid this:
   (immediate, any qualified voter). Setting it to 0 or disabled would make it unlimited.
 - Or remove mainnet on the sidechain `CCIPAdmin` as well (7 day delay).
 
+Whether to remove the lanes on the sidechain side, or leave the sidechains as islands, is up to the
+association. It is not a safety issue: mainnet is the gate, and re-opening a lane needs a mainnet
+proposal anyway.
+
 Also consider limiting mainnet to sidechain (enabled, capacity 2, rate 1) now, since it is
 unlimited until the removal is enacted.
 
