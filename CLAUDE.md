@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Ponder-based blockchain indexer for Frankencoin (ZCHF). Indexes events from Ethereum mainnet and 7 L2s (Polygon, Arbitrum, Optimism, Base, Avalanche, Gnosis, Sonic) and exposes data via a GraphQL API.
+Ponder-based blockchain indexer for Frankencoin (ZCHF). Indexes events from Ethereum mainnet and 5 L2s (Polygon, Arbitrum, Optimism, Base, Gnosis) and exposes data via a GraphQL API. Avalanche and Sonic are retired and commented out in the config (see `docs/sidechain-retirement-avalanche-sonic.md`).
 
 **Ponder:** 0.17.9 · **ABIs/addresses:** `@frankencoin/zchf`  
 **Deployments:** `ponder.frankencoin.com` (main) · `ponder.test.frankencoin.com` (test)
@@ -21,7 +21,6 @@ Create `.env.local` from `.env.example`:
 | `MAX_REQUESTS_PER_SECOND` | `10`    | RPC rate limit                                                            |
 | `POLLING_INTERVAL_MS`     | `30000` | Block polling interval (ms)                                               |
 | `LOG_EMPTY_BLOCKS`        | `false` | Set `true` to show `Indexed block` lines for blocks with no events        |
-| `AVALANCHE_FALLBACK_RPC`  | public  | Second Avalanche RPC next to Alchemy (default `api.avax.network`)         |
 | `ENABLE_TRANSACTION_LOG`  | `false` | Set `true` to write `AnalyticTransactionLog` / `AnalyticDailyLog` entries |
 
 ## Commands
@@ -44,7 +43,7 @@ Single config file. Chain settings (RPC, rate limit, polling, block ranges, star
 - **Start blocks are critical** — wrong start blocks cause full-chain scans. Check `ponder.config.ts` before adding contracts.
 - `ethGetLogsBlockRange`: 5000 for most chains, 10000 for Arbitrum (fast blocks).
 - Factory-discovered contracts: positions from `PositionOpened` on MintingHub, `AmplifiedPosition` clones from `AmplifiedPositionCreated` on `UniswapAmplifier`.
-- **FCS/governance contracts** (`FCS`, `MinterGovernance`, `MainnetVotes` on mainnet; `MinterGovernance`, `BridgedVotes` on all 7 L2s) share one `startFCSGovernance` block per chain — same deploy tx via `GovernanceFactory`. ABIs and addresses come from `@frankencoin/zchf`, not vendored locally.
+- **FCS/governance contracts** (`FCS`, `MinterGovernance`, `MainnetVotes` on mainnet; `MinterGovernance`, `BridgedVotes` on all 5 L2s) share one `startFCSGovernance` block per chain — same deploy tx via `GovernanceFactory`. ABIs and addresses come from `@frankencoin/zchf`, not vendored locally.
 
 ### Schema (`schema/` → `ponder.schema.ts`)
 
@@ -98,7 +97,7 @@ ponder.on('Contract:EventName', async ({ event, context }) => {
 | `AnalyticDailyLog`                                     | Daily rollup of analytics (only with `ENABLE_TRANSACTION_LOG=true`)                          |
 | `CommonEcosystem`                                      | Key-value store for global aggregates (profits, losses, earnings per FPS, etc.)              |
 | `FCSWrapped`/`FCSDeposit`/etc.                         | FCS (ERC-4626 vault wrapping Equity 1:1) mint/burn and deposit/withdraw events, mainnet-only |
-| `MinterGovernanceMinterAnnounced`                      | Minter proposals via the governance-factory-deployed `MinterGovernance`, all 8 chains        |
+| `MinterGovernanceMinterAnnounced`                      | Minter proposals via the governance-factory-deployed `MinterGovernance`, all 6 chains        |
 | `FCSDelegation` / `BridgedVotesReceived`               | FCS vote delegation and CCIP-synced cross-chain vote totals                                  |
 
 ## Key Patterns

@@ -1,6 +1,6 @@
 # Frankencoin Ponder Indexer
 
-Blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes Ethereum mainnet + 7 L2s and exposes data via GraphQL.
+Blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes Ethereum mainnet + 5 L2s and exposes data via GraphQL.
 
 - Production: **ponder.frankencoin.com**
 - Test: **ponder.test.frankencoin.com**

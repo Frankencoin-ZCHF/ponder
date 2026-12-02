@@ -7,9 +7,10 @@
 
 ## Overview
 
-Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes events from **8 chains** (Ethereum mainnet + Polygon, Arbitrum, Optimism, Base, Avalanche, Gnosis, Sonic) and exposes all data via an auto-generated GraphQL API.
+Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes events from **6 chains** (Ethereum mainnet + Polygon, Arbitrum, Optimism, Base, Gnosis). Avalanche and Sonic are retired and commented out in the config and exposes all data via an auto-generated GraphQL API.
 
 **Deployments:**
+
 - Production: `ponder.frankencoin.com`
 - Test: `ponder.test.frankencoin.com`
 
@@ -30,6 +31,7 @@ Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes even
 ### Multichain — Native + Bridged
 
 **Mainnet only:**
+
 - Frankencoin core (`FrankencoinABI`) — minting, governance, profit/loss
 - Equity token FPS (`EquityABI`)
 - MintingHub V1 + V2 (`MintingHubV1ABI`, `MintingHubV2ABI`)
@@ -42,10 +44,12 @@ Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes even
 - MainnetVotes — FCS vote CCIPSender (auto-deployed by FCS's constructor)
 
 **Mainnet + Optimism:**
+
 - UniswapAmplifier (`abis/UniswapAmplifier.ts`, vendored) — ZCHF minter for Uniswap v3 ZCHF/USD liquidity
 - AmplifiedPosition — EIP-1167 clones, factory-discovered from `AmplifiedPositionCreated` events
 
-**All 8 chains:**
+**All 6 chains:**
+
 - Bridged Frankencoin (ERC20)
 - Bridged Savings / SavingsReferral
 - Transfer Reference (payment memos + cross-chain tracking)
@@ -53,7 +57,7 @@ Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes even
 - CCIP Admin
 - MinterGovernance — minter proposals, one instance per chain
 
-**7 L2s only:** BridgedVotes — FCS vote CCIPReceiver, syncs votes pushed from `MainnetVotes`
+**5 L2s only:** BridgedVotes — FCS vote CCIPReceiver, syncs votes pushed from `MainnetVotes`
 
 ### Factory Pattern
 
@@ -70,6 +74,7 @@ Position contracts are not deployed at a fixed address. Ponder discovers them dy
 ## Schema (58 tables across 18 domains)
 
 ### Frankencoin Core
+
 `FrankencoinMinter`, `FrankencoinProfitLoss`
 
 Minter applications with approval/veto status. Profit and loss events with per-FPS earnings calculations.
@@ -77,6 +82,7 @@ Minter applications with approval/veto status. Profit and loss events with per-F
 ---
 
 ### Equity (FPS Token)
+
 `EquityDelegation`, `EquityTrade`, `EquityTradeChart`
 
 FPS trading history, price time-series, and voting delegation. Trade types: `Trade`, `Mint`, `Redeem`.
@@ -84,6 +90,7 @@ FPS trading history, price time-series, and voting delegation. Trade types: `Tra
 ---
 
 ### MintingHub V1 + V2
+
 `MintingHubV{n}Status`, `MintingHubV{n}PositionV{n}`, `MintingHubV{n}OwnerTransfersV{n}`, `MintingHubV{n}MintingUpdateV{n}`, `MintingHubV{n}ChallengeV{n}`, `MintingHubV{n}ChallengeBidV{n}`
 
 Complete position lifecycle: opening, minting updates, owner transfers, challenges, bids, and closure. V2 adds `riskPremiumPPM`, `parent` (position genealogy), and `availableForMinting`.
@@ -93,6 +100,7 @@ Status tables track per-position event counters for pagination.
 ---
 
 ### Position Aggregates
+
 `PositionAggregatesV1`, `PositionAggregatesV2` — current state (one row per chain)  
 `PositionAggregatesV1History`, `PositionAggregatesV2History` — flat time-series (one row per block per chain)
 
@@ -106,6 +114,7 @@ History tables enable time-series charts for minted/interest without querying ra
 ---
 
 ### Savings
+
 `SavingsStatus`, `SavingsMapping`, `SavingsActivity`, `SavingsReferrerMapping`, `SavingsReferrerEarnings`
 
 Per-account and per-module tracking across all chains. Includes referral system with fee shares. Balances **exclude real-time accrual** — add `balance × rate × elapsed / year / 1_000_000` or call the contract for the exact figure.
@@ -113,9 +122,11 @@ Per-account and per-module tracking across all chains. Includes referral system 
 ---
 
 ### Lead Rate (Interest Rate Governance)
+
 `LeadrateRateChanged`, `LeadRateProposed`
 
 Tracks two separate rates:
+
 - **Mint rate** (from SavingsV2): used for V2 position interest — `annualInterest = minted × (riskPremium + mintRate) / 1_000_000`
 - **Save rate** (from SavingsReferral): used for savings projections — fallback to mint rate if unavailable
 
@@ -124,6 +135,7 @@ Both stored in analytics tables for historical tracking.
 ---
 
 ### ERC20 Tracking
+
 `ERC20Status`, `ERC20Mint`, `ERC20Burn`, `ERC20TotalSupply`, `ERC20Balance`, `ERC20BalanceMapping`
 
 Tracks ZCHF and FPS (equity) across all chains.
@@ -135,6 +147,7 @@ Tracks ZCHF and FPS (equity) across all chains.
 ---
 
 ### Cross-Chain Bridge
+
 `BridgedAccountingReceivedSettlement`
 
 CCIP settlement events between mainnet and L2s. Records profits, losses, and settlement type per remote chain.
@@ -142,6 +155,7 @@ CCIP settlement events between mainnet and L2s. Records profits, losses, and set
 ---
 
 ### Transfer Reference
+
 `TransferReference`
 
 Payments with memos and cross-chain transfers. Captures `reference` string (payment memo), `targetChain`, sender, and amount on every chain.
@@ -149,6 +163,7 @@ Payments with memos and cross-chain transfers. Captures `reference` string (paym
 ---
 
 ### Price Discovery
+
 `PriceDiscovery`
 
 ZCHF price from Uniswap V3 ZCHF/USDT pool swaps on mainnet.
@@ -156,6 +171,7 @@ ZCHF price from Uniswap V3 ZCHF/USDT pool swaps on mainnet.
 ---
 
 ### Amplifier (mainnet + Optimism)
+
 `AmplifierStatus`, `AmplifierPosition`, `AmplifierActivity`
 
 Event-sourced facts for the `UniswapAmplifier` minter and its `AmplifiedPosition` clones — **no valuations or pool prices** (the API derives position value from live `slot0()` reads).
@@ -169,13 +185,15 @@ Deployments: mainnet `0xa130...ED8C58` (ZCHF/USDT), Optimism `0x15CE...20F0d8F` 
 ---
 
 ### FCS & Governance
+
 `FCSWrapped`, `FCSUnwrapped`, `FCSDeposit`, `FCSWithdraw`, `FCSTradeChart`, `FCSShot`, `MinterGovernanceMinterAnnounced`, `MinterGovernanceRewarded`, `FCSDelegation`, `MainnetVotesSynced`, `BridgedVotesReceived`
 
-FCS is an ERC-4626 vault (mainnet-only) wrapping Equity 1:1; deposits/withdrawals mint/burn FCS against FPS. `MinterGovernance` (all 8 chains) tracks minter proposals and caller rewards. Vote delegation and cross-chain sync run through `MainnetVotes` (mainnet, CCIP sender) and `BridgedVotes` (7 L2s, CCIP receiver) into the shared `FCSDelegation` table. All four contracts share one `startFCSGovernance` block per chain (same `GovernanceFactory` deploy tx).
+FCS is an ERC-4626 vault (mainnet-only) wrapping Equity 1:1; deposits/withdrawals mint/burn FCS against FPS. `MinterGovernance` (all 6 chains) tracks minter proposals and caller rewards. Vote delegation and cross-chain sync run through `MainnetVotes` (mainnet, CCIP sender) and `BridgedVotes` (5 L2s, CCIP receiver) into the shared `FCSDelegation` table. All four contracts share one `startFCSGovernance` block per chain (same `GovernanceFactory` deploy tx).
 
 ---
 
 ### Position Roller V2
+
 `RollerV2Rolled`
 
 Position migrations: collateral withdrawn from source + deposited to target, ZCHF repaid and re-minted.
@@ -183,6 +201,7 @@ Position migrations: collateral withdrawn from source + deposited to target, ZCH
 ---
 
 ### Analytics (opt-in)
+
 `AnalyticTransactionLog`, `AnalyticDailyLog`
 
 **Only written when `ENABLE_TRANSACTION_LOG=true`.**
@@ -194,6 +213,7 @@ Disabled by default because the computation is expensive (multiple on-chain read
 ---
 
 ### Common / Utility
+
 `CommonActiveUser`, `CommonEcosystem`
 
 `CommonEcosystem` is a key-value store for global aggregates: `Equity:Profits`, `Equity:Losses`, `Equity:EarningsPerFPS`, `Savings:TotalSaved`, etc. Used as a fast lookup by `updateTransactionLog`.
@@ -207,6 +227,7 @@ Disabled by default because the computation is expensive (multiple on-chain read
 `updateTransactionLog()` — writes analytics snapshots to `AnalyticTransactionLog` / `AnalyticDailyLog`.
 
 **Guards:**
+
 1. `if (process.env.ENABLE_TRANSACTION_LOG !== 'true') return;`
 2. `if (chainId != mainnet.id) return;`
 
@@ -219,6 +240,7 @@ Called from: `Equity.ts`, `Frankencoin.ts`, `CCIPBridgedAccounting.ts`, `Savings
 `indexERC20MintBurn()` — called on every `ERC20:Transfer` event, processes only mints and burns.
 
 Writes per event:
+
 - `ERC20Status` (supply counter upsert)
 - `ERC20Mint` or `ERC20Burn` (flat record)
 - `ERC20TotalSupply` (day-bucketed supply snapshot)
@@ -232,14 +254,14 @@ Writes per event:
 
 ## Environment Variables
 
-| Variable | Default | Required | Description |
-|---|---|---|---|
-| `ALCHEMY_RPC_KEY` | — | Yes | Alchemy key (used for all chains) |
-| `DATABASE_URL` | — | No | Postgres URL; omit for SQLite |
-| `PORT` | `42069` | No | HTTP server port |
-| `MAX_REQUESTS_PER_SECOND` | `10` | No | Per-chain RPC rate limit |
-| `POLLING_INTERVAL_MS` | `30000` | No | Live block polling interval (ms) |
-| `ENABLE_TRANSACTION_LOG` | `false` | No | Write analytics tables (`AnalyticTransactionLog`, `AnalyticDailyLog`) |
+| Variable                  | Default | Required | Description                                                           |
+| ------------------------- | ------- | -------- | --------------------------------------------------------------------- |
+| `ALCHEMY_RPC_KEY`         | —       | Yes      | Alchemy key (used for all chains)                                     |
+| `DATABASE_URL`            | —       | No       | Postgres URL; omit for SQLite                                         |
+| `PORT`                    | `42069` | No       | HTTP server port                                                      |
+| `MAX_REQUESTS_PER_SECOND` | `10`    | No       | Per-chain RPC rate limit                                              |
+| `POLLING_INTERVAL_MS`     | `30000` | No       | Live block polling interval (ms)                                      |
+| `ENABLE_TRANSACTION_LOG`  | `false` | No       | Write analytics tables (`AnalyticTransactionLog`, `AnalyticDailyLog`) |
 
 ---
 
