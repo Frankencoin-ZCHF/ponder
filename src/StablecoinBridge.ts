@@ -1,29 +1,40 @@
 import { StablecoinBridgeV2ABI } from '@frankencoin/zchf';
 import { type Context, ponder } from 'ponder:registry';
 import { Address } from 'viem';
-import { stablecoinBridgesV1 } from '../ponder.config';
 import { indexStablecoinBridge } from './lib/StablecoinBridge';
 import { normalizeAddress } from './utils/format';
 
 // ### V1: no events, derived from the source stablecoin's transfers into and out of the bridge ###
 // A plain transfer to the bridge is indistinguishable from a mint, so history and volumes are approximate.
 
-ponder.on('StablecoinBridgeV1Token:Transfer', async ({ event, context }) => {
+// V1 source stablecoins have 18 decimals, so the transferred value is the ZCHF amount.
+// Zero value transfers are skipped, anyone can emit them.
+
+ponder.on('StablecoinBridgeV1In:Transfer', async ({ event, context }) => {
 	const { from, to, value } = event.args;
-	if (value === 0n) return; // anyone can emit zero value transfers
+	// `burnAndSend(bridge, ...)` transfers from the bridge to itself and is a burn, handled below
+	if (value === 0n || normalizeAddress(from) === normalizeAddress(to)) return;
 
-	const bridges: Address[] = (stablecoinBridgesV1[context.chain.id] ?? []).map(normalizeAddress);
-	const isMint = bridges.includes(normalizeAddress(to));
-	const bridge = isMint ? to : from;
-	if (!bridges.includes(normalizeAddress(bridge))) return;
-
-	// V1 source stablecoins have 18 decimals, so the transferred value is the ZCHF amount
 	await indexStablecoinBridge(context, event, {
-		bridge,
+		bridge: to,
 		token: event.log.address,
 		version: 1,
-		kind: isMint ? 'Mint' : 'Burn',
-		account: isMint ? from : to,
+		kind: 'Mint',
+		account: from,
+		amount: value,
+	});
+});
+
+ponder.on('StablecoinBridgeV1Out:Transfer', async ({ event, context }) => {
+	const { from, to, value } = event.args;
+	if (value === 0n) return;
+
+	await indexStablecoinBridge(context, event, {
+		bridge: from,
+		token: event.log.address,
+		version: 1,
+		kind: 'Burn',
+		account: to,
 		amount: value,
 	});
 });

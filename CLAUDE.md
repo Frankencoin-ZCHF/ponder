@@ -41,7 +41,7 @@ yarn lint         # ESLint
 
 Single config file. Chain settings (RPC, rate limit, polling, block ranges, start blocks) are in the exported `config` object. Contracts are defined in `createConfig({ contracts: ... })`.
 
-- **Stablecoin swap bridges:** V2 is indexed from its events. V1 emits none, so it is derived from source stablecoin transfers (`stablecoinBridgesV1` lists the bridges). Retired bridges stay commented out.
+- **Stablecoin swap bridges:** V2 is indexed from its events. V1 emits none, so it is derived from source stablecoin transfers (`StablecoinBridgeV1In` / `V1Out`). Ponder keeps only one `filter` per event and contract, so each direction needs its own entry. Retired bridges stay commented out.
 - **Start blocks are critical** — wrong start blocks cause full-chain scans. Check `ponder.config.ts` before adding contracts.
 - `ethGetLogsBlockRange`: 5000 for most chains, 10000 for Arbitrum (fast blocks).
 - Factory-discovered contracts: positions from `PositionOpened` on MintingHub, `AmplifiedPosition` clones from `AmplifiedPositionCreated` on `UniswapAmplifier`.
