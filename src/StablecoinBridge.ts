@@ -1,33 +1,86 @@
-import { erc20Abi } from 'viem';
 import { StablecoinBridgeV2ABI } from '@frankencoin/zchf';
-import { ponder } from 'ponder:registry';
-import { StablecoinBridgeEvent, StablecoinBridgeState } from 'ponder:schema';
+import { type Context, ponder } from 'ponder:registry';
+import { Address } from 'viem';
+import { stablecoinBridgesV1 } from '../ponder.config';
+import { indexStablecoinBridge } from './lib/StablecoinBridge';
+import { normalizeAddress } from './utils/format';
 
-ponder.on('StablecoinBridge:Mint', async ({event,context}) => {
- const bridge=event.log.address.toLowerCase() as `0x${string}`;
- const amount=event.args.amount;
- await context.db.insert(StablecoinBridgeEvent).values({id:event.id,chainId:1,bridge,kind:'Mint',account:event.args.target.toLowerCase() as `0x${string}`,sender:event.transaction.from.toLowerCase() as `0x${string}`,amount,decimals:18,issuanceDelta:amount,created:event.block.timestamp,blockNumber:event.block.number,blockHash:event.block.hash,txHash:event.transaction.hash,logIndex:event.log.logIndex});
- await context.db.insert(StablecoinBridgeState).values({bridge,minted:amount,grossMinted:amount,grossBurned:0n,credited:0n,paidOut:0n,count:1n,blockNumber:event.block.number,created:event.block.timestamp}).onConflictDoUpdate(s=>({minted:s.minted+amount,grossMinted:s.grossMinted+amount,count:s.count+1n,blockNumber:event.block.number,created:event.block.timestamp}));
+// ### V1: no events, derived from the source stablecoin's transfers into and out of the bridge ###
+// A plain transfer to the bridge is indistinguishable from a mint, so history and volumes are approximate.
+
+ponder.on('StablecoinBridgeV1Token:Transfer', async ({ event, context }) => {
+	const { from, to, value } = event.args;
+	if (value === 0n) return; // anyone can emit zero value transfers
+
+	const bridges: Address[] = (stablecoinBridgesV1[context.chain.id] ?? []).map(normalizeAddress);
+	const isMint = bridges.includes(normalizeAddress(to));
+	const bridge = isMint ? to : from;
+	if (!bridges.includes(normalizeAddress(bridge))) return;
+
+	// V1 source stablecoins have 18 decimals, so the transferred value is the ZCHF amount
+	await indexStablecoinBridge(context, event, {
+		bridge,
+		token: event.log.address,
+		version: 1,
+		kind: isMint ? 'Mint' : 'Burn',
+		account: isMint ? from : to,
+		amount: value,
+	});
 });
-ponder.on('StablecoinBridge:Burn', async ({event,context}) => {
- const bridge=event.log.address.toLowerCase() as `0x${string}`;
- const amount=event.args.amount;
- await context.db.insert(StablecoinBridgeEvent).values({id:event.id,chainId:1,bridge,kind:'Burn',account:event.args.zchfHolder.toLowerCase() as `0x${string}`,sender:event.transaction.from.toLowerCase() as `0x${string}`,amount,decimals:18,issuanceDelta:-amount,created:event.block.timestamp,blockNumber:event.block.number,blockHash:event.block.hash,txHash:event.transaction.hash,logIndex:event.log.logIndex});
- await context.db.insert(StablecoinBridgeState).values({bridge,minted:-amount,grossMinted:0n,grossBurned:amount,credited:0n,paidOut:0n,count:1n,blockNumber:event.block.number,created:event.block.timestamp}).onConflictDoUpdate(s=>({minted:s.minted-amount,grossBurned:s.grossBurned+amount,count:s.count+1n,blockNumber:event.block.number,created:event.block.timestamp}));
+
+// ### V2: native events ###
+
+const readSourceToken = (context: Context, bridge: Address) =>
+	context.client.readContract({ address: bridge, abi: StablecoinBridgeV2ABI, functionName: 'chf', cache: 'immutable' });
+
+// Credit and Payout are emitted in source stablecoin units
+const readDecimalMultiplier = (context: Context, bridge: Address) =>
+	context.client.readContract({ address: bridge, abi: StablecoinBridgeV2ABI, functionName: 'decimalMultiplier', cache: 'immutable' });
+
+ponder.on('StablecoinBridgeV2:Mint', async ({ event, context }) => {
+	const bridge = event.log.address;
+	await indexStablecoinBridge(context, event, {
+		bridge,
+		token: await readSourceToken(context, bridge),
+		version: 2,
+		kind: 'Mint',
+		account: event.args.target,
+		amount: event.args.amount,
+	});
 });
-ponder.on('StablecoinBridge:Credit', async ({event,context}) => {
- const bridge=event.log.address.toLowerCase() as `0x${string}`;
- const amount=event.args.amount;
- const token=await context.client.readContract({address:bridge,abi:StablecoinBridgeV2ABI,functionName:'chf'});
- const decimals=await context.client.readContract({address:token,abi:erc20Abi,functionName:'decimals'});
- await context.db.insert(StablecoinBridgeEvent).values({id:event.id,chainId:1,bridge,kind:'Credit',account:event.args.target.toLowerCase() as `0x${string}`,sender:event.transaction.from.toLowerCase() as `0x${string}`,amount,decimals,issuanceDelta:0n,created:event.block.timestamp,blockNumber:event.block.number,blockHash:event.block.hash,txHash:event.transaction.hash,logIndex:event.log.logIndex});
- await context.db.insert(StablecoinBridgeState).values({bridge,minted:0n,grossMinted:0n,grossBurned:0n,credited:amount,paidOut:0n,count:1n,blockNumber:event.block.number,created:event.block.timestamp}).onConflictDoUpdate(s=>({credited:s.credited+amount,count:s.count+1n,blockNumber:event.block.number,created:event.block.timestamp}));
+
+ponder.on('StablecoinBridgeV2:Burn', async ({ event, context }) => {
+	const bridge = event.log.address;
+	await indexStablecoinBridge(context, event, {
+		bridge,
+		token: await readSourceToken(context, bridge),
+		version: 2,
+		kind: 'Burn',
+		account: event.args.zchfHolder,
+		amount: event.args.amount,
+	});
 });
-ponder.on('StablecoinBridge:Payout', async ({event,context}) => {
- const bridge=event.log.address.toLowerCase() as `0x${string}`;
- const amount=event.args.amount;
- const token=await context.client.readContract({address:bridge,abi:StablecoinBridgeV2ABI,functionName:'chf'});
- const decimals=await context.client.readContract({address:token,abi:erc20Abi,functionName:'decimals'});
- await context.db.insert(StablecoinBridgeEvent).values({id:event.id,chainId:1,bridge,kind:'Payout',account:event.args.target.toLowerCase() as `0x${string}`,sender:event.transaction.from.toLowerCase() as `0x${string}`,amount,decimals,issuanceDelta:0n,created:event.block.timestamp,blockNumber:event.block.number,blockHash:event.block.hash,txHash:event.transaction.hash,logIndex:event.log.logIndex});
- await context.db.insert(StablecoinBridgeState).values({bridge,minted:0n,grossMinted:0n,grossBurned:0n,credited:0n,paidOut:amount,count:1n,blockNumber:event.block.number,created:event.block.timestamp}).onConflictDoUpdate(s=>({paidOut:s.paidOut+amount,count:s.count+1n,blockNumber:event.block.number,created:event.block.timestamp}));
+
+ponder.on('StablecoinBridgeV2:Credit', async ({ event, context }) => {
+	const bridge = event.log.address;
+	await indexStablecoinBridge(context, event, {
+		bridge,
+		token: await readSourceToken(context, bridge),
+		version: 2,
+		kind: 'Credit',
+		account: event.args.target,
+		amount: event.args.amount * (await readDecimalMultiplier(context, bridge)),
+	});
+});
+
+ponder.on('StablecoinBridgeV2:Payout', async ({ event, context }) => {
+	const bridge = event.log.address;
+	await indexStablecoinBridge(context, event, {
+		bridge,
+		token: await readSourceToken(context, bridge),
+		version: 2,
+		kind: 'Payout',
+		account: event.args.target,
+		amount: event.args.amount * (await readDecimalMultiplier(context, bridge)),
+	});
 });

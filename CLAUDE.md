@@ -41,6 +41,7 @@ yarn lint         # ESLint
 
 Single config file. Chain settings (RPC, rate limit, polling, block ranges, start blocks) are in the exported `config` object. Contracts are defined in `createConfig({ contracts: ... })`.
 
+- **Stablecoin swap bridges:** V2 is indexed from its events. V1 emits none, so it is derived from source stablecoin transfers (`stablecoinBridgesV1` lists the bridges). Retired bridges stay commented out.
 - **Start blocks are critical** — wrong start blocks cause full-chain scans. Check `ponder.config.ts` before adding contracts.
 - `ethGetLogsBlockRange`: 5000 for most chains, 10000 for Arbitrum (fast blocks).
 - Factory-discovered contracts: positions from `PositionOpened` on MintingHub, `AmplifiedPosition` clones from `AmplifiedPositionCreated` on `UniswapAmplifier`.
@@ -96,6 +97,7 @@ ponder.on('Contract:EventName', async ({ event, context }) => {
 | `ERC20Status`                                          | Current mint/burn counts and supply per token per chain                                      |
 | `AnalyticTransactionLog`                               | Full analytics snapshot per transaction (only with `ENABLE_TRANSACTION_LOG=true`)            |
 | `AnalyticDailyLog`                                     | Daily rollup of analytics (only with `ENABLE_TRANSACTION_LOG=true`)                          |
+| `StablecoinBridgeStatus` / `StablecoinBridgeHistory`  | Swap bridge state and per-log history, amounts in ZCHF units. V1 history is approximate      |
 | `CommonEcosystem`                                      | Key-value store for global aggregates (profits, losses, earnings per FPS, etc.)              |
 | `FCSWrapped`/`FCSDeposit`/etc.                         | FCS (ERC-4626 vault wrapping Equity 1:1) mint/burn and deposit/withdraw events, mainnet-only |
 | `MinterGovernanceMinterAnnounced`                      | Minter proposals via the governance-factory-deployed `MinterGovernance`, all 8 chains        |

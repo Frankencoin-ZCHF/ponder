@@ -20,9 +20,9 @@ import {
 	PositionRollerV2ABI,
 	PositionV1ABI,
 	PositionV2ABI,
-	StablecoinBridgeV2ABI,
 	SavingsABI,
 	SavingsV2ABI,
+	StablecoinBridgeV2ABI,
 	TransferReferenceABI,
 	UniswapAmplifierABI,
 	UniswapV3PoolABI,
@@ -117,6 +117,20 @@ export const mainnetClient = createPublicClient({
 	transport: http(config[mainnet.id].rpc),
 });
 
+// Stablecoin swap bridges. V1 emits no events and is indexed through its source stablecoin's transfers.
+// Retired bridges are expired and stay commented out here and in `contracts`.
+// Base "VCHF Bridge 2027" is a StablecoinBridgeD18: V1 style, no events.
+// TODO: use addr[base.id].stablecoinBridgeVCHF and addr[base.id].vchfToken once @frankencoin/zchf 0.3.32 is published
+// (pending in Frankencoin-ZCHF/FrankenCoin#136).
+const vchfBridgeBase = '0x543308f87694442e03e4C63b7A2F90e135d90998';
+const vchfTokenBase = '0x1fcA74D9ef54a6AC80ffE7D3b14e76c4330Fd5D8';
+
+export const stablecoinBridgesV1: Record<number, `0x${string}`[]> = {
+	[base.id]: [vchfBridgeBase],
+	// retired
+	// [mainnet.id]: [addr[mainnet.id].stablecoinBridgeXCHF, addr[mainnet.id].stablecoinBridgeVCHF],
+};
+
 const openPositionEventV1 = MintingHubV1ABI.find((a) => a.type === 'event' && a.name === 'PositionOpened');
 if (openPositionEventV1 === undefined) throw new Error('openPositionEventV1 not found.');
 
@@ -189,13 +203,6 @@ export default createConfig({
 		},
 	},
 	contracts: {
-		StablecoinBridge: {
-			chain: mainnet.name,
-			abi: StablecoinBridgeV2ABI,
-			address: [addr[mainnet.id].stablecoinBridgeCHFAU, addr[mainnet.id].stablecoinBridgeVCHF, addr[mainnet.id].stablecoinBridgeXCHF],
-			// Conservative known protocol start; narrow to verified creation block before deployment.
-			startBlock: block[mainnet.id].frankencoin,
-		},
 		// ### NATIVE CONTRACT ###
 		Frankencoin: {
 			// Core
@@ -589,6 +596,37 @@ export default createConfig({
 			chain: mainnet.name,
 			address: addr[mainnet.id].ccipBridgeAccounting,
 			startBlock: block[mainnet.id].ccipBridgeAccounting,
+		},
+
+		// ### STABLECOIN SWAP BRIDGES ###
+		StablecoinBridgeV2: {
+			chain: mainnet.name,
+			abi: StablecoinBridgeV2ABI,
+			address: [addr[mainnet.id].stablecoinBridgeCHFAU],
+			startBlock: 24842253,
+		},
+		StablecoinBridgeV1Token: {
+			// source stablecoins of the V1 bridges, filtered to transfers into and out of the bridge
+			abi: erc20Abi,
+			chain: {
+				[base.name]: {
+					address: vchfTokenBase,
+					filter: [
+						{ event: 'Transfer', args: { to: vchfBridgeBase } },
+						{ event: 'Transfer', args: { from: vchfBridgeBase } },
+					],
+					startBlock: 52590207,
+				},
+				// retired: XCHF (expired 2024-10-26) and VCHF (expired 2026-04-15)
+				// [mainnet.name]: {
+				// 	address: [addr[mainnet.id].xchfToken, addr[mainnet.id].vchfToken],
+				// 	filter: [
+				// 		{ event: 'Transfer', args: { to: stablecoinBridgesV1[mainnet.id] } },
+				// 		{ event: 'Transfer', args: { from: stablecoinBridgesV1[mainnet.id] } },
+				// 	],
+				// 	startBlock: 18451571,
+				// },
+			},
 		},
 
 		TransferReference: {
