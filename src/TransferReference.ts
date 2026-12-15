@@ -1,7 +1,9 @@
 import { ponder, Context } from 'ponder:registry';
 import { CommonEcosystem, TransferReference } from 'ponder:schema';
-import { Address, Hash, zeroAddress } from 'viem';
+import { Address, Hash, Hex, zeroAddress } from 'viem';
 import { normalizeAddress } from './utils/format';
+import { getCCIPV2Recipient } from './lib/CCIPV2Recipient';
+import { getCCIPV16Recipient } from './lib/CCIPV16Recipient';
 
 /*
 Events
@@ -30,7 +32,7 @@ ponder.on('TransferReference:CrossTransfer', async ({ event, context }) => {
 			amount: current.amount + 1n,
 		}));
 
-	const target = await getTargetAddress(context.client, event.transaction.hash);
+	const target = await getTargetAddress(context.client, event.transaction.hash, event.args.toChain, event.args.to, event.log.address);
 
 	await context.db.insert(TransferReference).values({
 		chainId: context.chain.id,
@@ -91,7 +93,7 @@ ponder.on(
 				amount: current.amount + 1n,
 			}));
 
-		const target = await getTargetAddress(context.client, event.transaction.hash);
+		const target = await getTargetAddress(context.client, event.transaction.hash, event.args.toChain, event.args.to, event.log.address);
 
 		await context.db.insert(TransferReference).values({
 			chainId: context.chain.id,
@@ -109,15 +111,27 @@ ponder.on(
 	}
 );
 
-// CCIPSendRequested (CCIP v1) — recipient at ABI slot index 3
+// CCIPSendRequested (CCIP v1.2/v1.5) — recipient at ABI slot index 3
 const CCIPSendRequested = '0xd0c3c799bf9e2639de44391e7f524d229b2b55f5b1ea94b2bf7da42f7243dddd';
-// CCIPMessageSent (CCIP v1.5+) — recipient at ABI slot index 6
-const CCIPMessageSent = '0x192442a2b2adb6a7948f097023cb6b57d29d3a7a5dd33e6666d33c39cc456f32';
 
 // @dev: extracts the recipient address from the CCIP event in the same transaction;
-// supports both CCIPSendRequested (v1, slot 3) and CCIPMessageSent (v1.5+, slot 6)
-async function getTargetAddress(client: Context['client'], hash: Hash): Promise<Address> {
+// supports CCIP v2 and v1.6 (both decoded and checked against the transfer event), and CCIPSendRequested (v1.2/v1.5, slot 3)
+async function getTargetAddress(
+	client: Context['client'],
+	hash: Hash,
+	targetChain: bigint,
+	indexedRecipient: Hex,
+	sender: Address
+): Promise<Address> {
 	const tx = await client.getTransactionReceipt({ hash });
+	for (const log of tx.logs) {
+		const recipient = getCCIPV2Recipient(log, targetChain, indexedRecipient, sender);
+		if (recipient !== undefined) return normalizeAddress(recipient);
+	}
+	for (const log of tx.logs) {
+		const recipient = getCCIPV16Recipient(log, targetChain, indexedRecipient, sender);
+		if (recipient !== undefined) return normalizeAddress(recipient);
+	}
 
 	let slotIndex: number | undefined;
 	let logData: string | undefined;
@@ -125,11 +139,6 @@ async function getTargetAddress(client: Context['client'], hash: Hash): Promise<
 	for (const log of tx.logs) {
 		if (log.topics.includes(CCIPSendRequested as never)) {
 			slotIndex = 3;
-			logData = log.data;
-			break;
-		}
-		if (log.topics.includes(CCIPMessageSent as never)) {
-			slotIndex = 6;
 			logData = log.data;
 			break;
 		}
