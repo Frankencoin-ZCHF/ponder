@@ -11,14 +11,22 @@ const CCIPMessageSentV2ABI = parseAbi([
 
 const CCIPMessageSentV2Topic = toEventSelector(CCIPMessageSentV2ABI[0]);
 
-/** Returns the EVM recipient for a matching CCIP v2 message, if this log is one. */
+/**
+ * Returns the EVM recipient for a matching CCIP v2 message, if this log is one.
+ *
+ * `sender` is the contract that called the router, i.e. the one that emitted the Frankencoin transfer event.
+ * Messages from other senders in the same transaction are not ours: they are skipped and never throw.
+ * Only a message that is clearly ours and corrupt throws, so a bad value is never stored.
+ */
 export function getCCIPV2Recipient(
 	log: Pick<Log, 'topics' | 'data'>,
 	targetChain: bigint,
-	indexedRecipient: Hex
+	indexedRecipient: Hex,
+	sender: Address
 ): Address | undefined {
 	if (log.topics[0] !== CCIPMessageSentV2Topic) return undefined;
 	if (log.topics[1] === undefined || BigInt(log.topics[1]) !== targetChain) return undefined;
+	if (log.topics[2] === undefined || BigInt(log.topics[2]) !== BigInt(sender)) return undefined;
 
 	const { args } = decodeEventLog({ abi: CCIPMessageSentV2ABI, topics: log.topics, data: log.data });
 	const message = hexToBytes(args.encodedMessage);
@@ -27,7 +35,12 @@ export function getCCIPV2Recipient(
 	// https://github.com/smartcontractkit/chainlink-ccip/blob/main/chains/evm/contracts/libraries/MessageV1Codec.sol
 	// Version (1), source/destination selectors (8 each), message number (8),
 	// gas limits (4 each), finality (4), CCV/executor hash (32).
-	if (message.length < 69 || message[0] !== 1) throw new Error('Invalid CCIP v2 MessageV1 header');
+	if (message[0] !== 1) {
+		// Unknown codec version: cannot be parsed, fall back to the legacy path instead of halting the indexer.
+		console.warn(`Unsupported CCIP v2 message version ${message[0]}, recipient not decoded`);
+		return undefined;
+	}
+	if (message.length < 69) throw new Error('Invalid CCIP v2 MessageV1 header');
 	const encodedTargetChain = BigInt(bytesToHex(message.slice(9, 17)));
 	if (encodedTargetChain !== targetChain) throw new Error('CCIP v2 destination chain does not match transfer event');
 
