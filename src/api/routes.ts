@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, replaceBigInts } from 'ponder';
+import { and, desc, eq, inArray, lte, replaceBigInts } from 'ponder';
 import { db } from 'ponder:api';
 import schema from 'ponder:schema';
 import { Context, Hono } from 'hono';
@@ -6,6 +6,7 @@ import { etag } from 'hono/etag';
 import { Address, isAddress } from 'viem';
 import { chainAddresses, zchfAddress } from '../lib/Chain';
 import { normalizeAddress } from '../utils/format';
+import { buildYearlyReport, YearEnd } from './report';
 import { buildSupplyHistory, downsample, SupplyInterval } from './supply';
 
 // Slim read endpoints. All take an optional `chainId`, without it they cover every chain.
@@ -125,6 +126,81 @@ routes.get('/supply/:token', cached, async (c) => {
 	).flat();
 
 	return json(c, downsample(buildSupplyHistory(rows, from, to), interval as SupplyInterval));
+});
+
+// FPS/FCS earnings per year of one holder. token: fps1 | fcs | combined
+routes.get('/report/:address', cached, async (c) => {
+	const account = addressParam(c.req.param('address'));
+	const token = c.req.query('token') ?? 'combined';
+
+	if (!account) return bad(c, 'invalid address');
+	if (!['fps1', 'fcs', 'combined'].includes(token)) return bad(c, 'token must be fps1, fcs or combined');
+
+	const cp = schema.EarningsCheckpoint;
+	const rows = await db
+		.select({ chainId: cp.chainId, created: cp.created })
+		.from(cp)
+		.where(eq(cp.account, account))
+		.orderBy(cp.created)
+		.limit(1);
+
+	const first = rows[0];
+	if (!first) return json(c, []);
+
+	// Equity, and with it every checkpoint, exists on one chain only
+	const chainId = first.chainId;
+	const { equity, fcs } = chainAddresses(chainId);
+	const tokens = [token !== 'fcs' ? equity : undefined, token !== 'fps1' ? fcs : undefined].flatMap((a) =>
+		a ? [normalizeAddress(a)] : []
+	);
+
+	const now = Math.floor(Date.now() / 1000);
+	const firstYear = new Date(Number(first.created) * 1000).getUTCFullYear();
+	const lastYear = new Date(now * 1000).getUTCFullYear();
+
+	const years: YearEnd[] = await Promise.all(
+		Array.from({ length: lastYear - firstYear + 1 }, async (_, i) => {
+			const year = firstYear + i;
+			const end = BigInt(Math.min(Date.UTC(year + 1, 0, 1) / 1000 - 1, now));
+			const ix = schema.EarningsIndex;
+			const trade = schema.EquityTradeChart;
+
+			const [indexRows, tradeRows, checkpoints] = await Promise.all([
+				db
+					.select()
+					.from(ix)
+					.where(and(eq(ix.chainId, chainId), lte(ix.created, end)))
+					.orderBy(desc(ix.blockNumber), desc(ix.logIndex))
+					.limit(1),
+				db
+					.select()
+					.from(trade)
+					.where(and(eq(trade.chainId, chainId), lte(trade.timestamp, end)))
+					.orderBy(desc(trade.timestamp))
+					.limit(1),
+				Promise.all(
+					tokens.map(async (address) => {
+						const found = await db
+							.select()
+							.from(cp)
+							.where(and(eq(cp.chainId, chainId), eq(cp.token, address), eq(cp.account, account), lte(cp.created, end)))
+							.orderBy(desc(cp.blockNumber), desc(cp.logIndex))
+							.limit(1);
+						return found[0];
+					})
+				),
+			]);
+
+			// the price changes with trades and with profits or losses, take whichever came last
+			const last = indexRows[0];
+			const traded = tradeRows[0];
+			const price = traded && (!last || traded.timestamp > last.created) ? traded.lastPrice : (last?.price ?? 0n);
+
+			return { year, index: last?.index ?? 0n, price, checkpoints };
+		})
+	);
+
+	return json(c, buildYearlyReport(years));
 });
 
 export default routes;

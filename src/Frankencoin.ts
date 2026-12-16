@@ -1,6 +1,7 @@
-import { ponder } from 'ponder:registry';
-import { CommonEcosystem, FrankencoinMinter, FrankencoinProfitLoss } from 'ponder:schema';
-import { erc20Abi, parseEther } from 'viem';
+import { ponder, type Context } from 'ponder:registry';
+import { CommonEcosystem, EarningsIndex, ERC20Status, FrankencoinMinter, FrankencoinProfitLoss } from 'ponder:schema';
+import { parseEther } from 'viem';
+import { EquityABI } from '@frankencoin/zchf';
 import { updateTransactionLog } from './lib/TransactionLog';
 import { normalizeAddress } from './utils/format';
 import { hasEquity, requireAddress } from './lib/Chain';
@@ -20,6 +21,38 @@ Frankencoin:MinterDenied
 Ponder doesn’t allow context.client.readContract to switch chains dynamically, because context.client is tied to the chain of the event source.
 To perform a contract read on a different chain, you need to create a separate public client in your event handler or in a utility file using viem's createPublicClient.
 */
+
+async function fpsSupply(context: Context<'Frankencoin:Profit' | 'Frankencoin:Loss'>): Promise<bigint> {
+	const token = normalizeAddress(requireAddress(context.chain.id, 'equity'));
+	const status = await context.db.find(ERC20Status, { chainId: context.chain.id, token });
+	return status?.supply ?? 0n;
+}
+
+/** Advances the earnings index and records it, together with the price, for reports. */
+async function addEarningsPerFPS(
+	context: Context<'Frankencoin:Profit' | 'Frankencoin:Loss'>,
+	event: { block: { number: bigint; timestamp: bigint }; log: { logIndex: number } },
+	perToken: bigint
+) {
+	const chainId = context.chain.id;
+
+	const [running, price] = await Promise.all([
+		context.db
+			.insert(CommonEcosystem)
+			.values({ chainId, id: 'Equity:EarningsPerFPS', value: '', amount: perToken })
+			.onConflictDoUpdate((current) => ({ amount: current.amount + perToken })),
+		context.client.readContract({ abi: EquityABI, address: requireAddress(chainId, 'equity'), functionName: 'price' }),
+	]);
+
+	await context.db.insert(EarningsIndex).values({
+		chainId,
+		blockNumber: event.block.number,
+		logIndex: event.log.logIndex,
+		created: event.block.timestamp,
+		index: running.amount,
+		price,
+	});
+}
 
 ponder.on('Frankencoin:Profit', async ({ event, context }) => {
 	await touch(context, event, 'minters');
@@ -49,10 +82,9 @@ ponder.on('Frankencoin:Profit', async ({ event, context }) => {
 			.insert(CommonEcosystem)
 			.values({ chainId: context.chain.id, id: 'Equity:Losses', value: '', amount: 0n })
 			.onConflictDoUpdate((current) => ({ amount: current.amount + 0n })),
-		// read fpsTotalSupply where Equity lives
-		isHomeChain
-			? context.client.readContract({ abi: erc20Abi, address: requireAddress(context.chain.id, 'equity'), functionName: 'totalSupply' })
-			: Promise.resolve(0n),
+		// FPS supply at exactly this log. An eth_call would return the supply at the end of the block,
+		// which is wrong when FPS is minted or burned later in the same block.
+		isHomeChain ? fpsSupply(context) : Promise.resolve(0n),
 	]);
 
 	let earningsPerFPS = { amount: 0n };
@@ -60,11 +92,7 @@ ponder.on('Frankencoin:Profit', async ({ event, context }) => {
 		const perToken = fpsTotalSupply > 0n ? (event.args.amount * parseEther('1')) / fpsTotalSupply : 0n;
 		earningsPerFPS.amount = perToken;
 
-		// upsert EarningsPerFPS
-		await context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:EarningsPerFPS', value: '', amount: perToken })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + perToken }));
+		await addEarningsPerFPS(context, event, perToken);
 	}
 
 	// flat indexing earnings
@@ -121,10 +149,9 @@ ponder.on('Frankencoin:Loss', async ({ event, context }) => {
 			.insert(CommonEcosystem)
 			.values({ chainId: context.chain.id, id: 'Equity:Losses', value: '', amount: event.args.amount })
 			.onConflictDoUpdate((current) => ({ amount: current.amount + event.args.amount })),
-		// read fpsTotalSupply where Equity lives
-		isHomeChain
-			? context.client.readContract({ abi: erc20Abi, address: requireAddress(context.chain.id, 'equity'), functionName: 'totalSupply' })
-			: Promise.resolve(0n),
+		// FPS supply at exactly this log. An eth_call would return the supply at the end of the block,
+		// which is wrong when FPS is minted or burned later in the same block.
+		isHomeChain ? fpsSupply(context) : Promise.resolve(0n),
 	]);
 
 	let earningsPerFPS = { amount: 0n };
@@ -132,11 +159,7 @@ ponder.on('Frankencoin:Loss', async ({ event, context }) => {
 		const perToken = fpsTotalSupply > 0n ? -(event.args.amount * parseEther('1')) / fpsTotalSupply : 0n;
 		earningsPerFPS.amount = perToken;
 
-		// upsert EarningsPerFPS
-		await context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:EarningsPerFPS', value: '', amount: perToken })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + perToken }));
+		await addEarningsPerFPS(context, event, perToken);
 	}
 
 	// flat indexing earnings
