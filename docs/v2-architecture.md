@@ -26,7 +26,7 @@ The app is out of scope: it will be rebuilt and migrated separately, so the back
 | Multi-chain | Addresses resolve through the event's chain (`src/lib/Chain.ts`) |
 | Indexes | Owner, collateral, status, account and transfer columns |
 | Ponder | 0.18.10, needs Node 22.12 or newer. On first start it migrates `ponder_sync` to `ponder_rpc_cache_1` |
-| Endpoints | `/state`, `/tokens`, `/positions` (addresses), `/positions/details`, `/supply/{zchf,fps,fcs}?interval=day\|week\|month`, `/sql` |
+| Endpoints | `/state`, `/tokens`, `/positions` (addresses), `/positions/details`, `/supply/{zchf,fps,fcs}?interval=day\|week\|month`, `/ecosystem/daily`, `/sql` |
 
 ### Consequences for consumers
 
@@ -64,11 +64,9 @@ A slow poll of `/state` (about once a minute) remains as the fallback, and is th
 - A redeploy (blocks moving back further than a reorg) resets cursors and caches.
 - Not ready until the first load is complete.
 
-## Analytics and reports (next)
+## Analytics and reports
 
-Today the daily log is written only on some events and costs RPC reads per event.
-
-Proposal: one always-on `EcosystemDaily (chainId, day)` table holding end-of-day equity, FPS supply and price, savings balance, minted per version, profit, loss and earnings per FPS. It replaces `AnalyticDailyLog` and `AnalyticTransactionLog`; Telegram equity alerts move to `EquityTrade`.
+`EcosystemDaily (chainId, day)` replaces `AnalyticDailyLog` and `AnalyticTransactionLog`. A handler writes only its own chain: the old logs summed all chains while indexing, so old rows contained later data of other chains. `/ecosystem/daily` sums the chains at query time and computes the rolling 365-day earnings. Inflow and outflow are what the home chain booked into equity; sidechain results appear when they are settled. Telegram equity alerts move to `EquityTrade` (API, open).
 
 **Balances and earnings are not reduced to days.** `ERC20Balance` keeps every transfer, and `FrankencoinProfitLoss` keeps every profit and loss with its per-FPS amount. A holder's earnings depend on the balance at the moment of each event, so a daily table would give wrong results when both happen on one day. The daily table only holds protocol values, such as the year-end price used to value a balance.
 

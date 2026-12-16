@@ -1,7 +1,7 @@
 import { ponder } from 'ponder:registry';
 import { CommonEcosystem, EquityDelegation, EquityTrade, EquityTradeChart } from 'ponder:schema';
 import { Address } from 'viem';
-import { updateTransactionLog } from './lib/TransactionLog';
+import { recordEquity } from './lib/EcosystemDaily';
 import { touch } from './lib/SyncState';
 
 /*
@@ -61,17 +61,6 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 			created: time,
 			txHash: event.transaction.hash,
 		});
-
-		await updateTransactionLog({
-			client: context.client,
-			db: context.db,
-			chainId: context.chain.id,
-			blockNumber: event.block.number,
-			timestamp: event.block.timestamp,
-			kind: 'Equity:Invested',
-			amount,
-			txHash: event.transaction.hash,
-		});
 	} else {
 		// cnt redeemed
 		await context.db
@@ -100,18 +89,9 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 			created: time,
 			txHash: event.transaction.hash,
 		});
-
-		await updateTransactionLog({
-			client: context.client,
-			db: context.db,
-			chainId: context.chain.id,
-			blockNumber: event.block.number,
-			timestamp: event.block.timestamp,
-			kind: 'Equity:Redeemed',
-			amount,
-			txHash: event.transaction.hash,
-		});
 	}
+
+	await recordEquity(context, event);
 
 	await context.db
 		.insert(EquityTradeChart)

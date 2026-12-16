@@ -6,6 +6,7 @@ import { etag } from 'hono/etag';
 import { Address, isAddress } from 'viem';
 import { chainAddresses, zchfAddress } from '../lib/Chain';
 import { normalizeAddress } from '../utils/format';
+import { buildEcosystemHistory } from './ecosystem';
 import { buildYearlyReport, YearEnd } from './report';
 import { buildSupplyHistory, downsample, SupplyInterval } from './supply';
 
@@ -126,6 +127,17 @@ routes.get('/supply/:token', cached, async (c) => {
 	).flat();
 
 	return json(c, downsample(buildSupplyHistory(rows, from, to), interval as SupplyInterval));
+});
+
+// Equity pool and savings per day, over all chains
+routes.get('/ecosystem/daily', cached, async (c) => {
+	const from = numberParam(c.req.query('from'));
+	const to = numberParam(c.req.query('to'));
+
+	if (from === null || to === null) return bad(c, 'invalid number');
+
+	// all rows: the values of the first day are carried over from earlier ones
+	return json(c, buildEcosystemHistory(await db.select().from(schema.EcosystemDaily), from, to));
 });
 
 // FPS/FCS earnings per year of one holder. token: fps1 | fcs | combined

@@ -61,10 +61,10 @@ ponder.on('Contract:EventName', async ({ event, context }) => {
 
 ### Helper Libraries (`src/lib/`)
 
-**`TransactionLog.ts` — `updateTransactionLog()`**
+**`EcosystemDaily.ts` — `recordEquity()` / `recordSavings()`**
 
-- Computes analytics snapshots: supply, equity, savings, lead rates, net earnings
-- Always on, runs on the Equity chain only
+- Write the day's row of `EcosystemDaily` for the event's chain only, so indexing order across chains does not matter. Never sum chains in a handler; `/ecosystem/daily` (`src/api/ecosystem.ts`) does that at query time
+- `recordEquity` (home chain) stores equity, FPS supply and price, and the profits and losses booked into equity; `recordSavings` (every chain) the savings balance
 
 **`ERC20MintBurn.ts` — `indexERC20MintBurn()`**
 
@@ -87,7 +87,7 @@ ponder.on('Contract:EventName', async ({ event, context }) => {
 | `SyncState`                                            | Change marker per chain and domain, what consumers subscribe to                              |
 | `TokenSupplyDaily`                                     | Supply, minted and burned per day, chain and token                                           |
 | `ERC20Status` / `ERC20Balance` / `ERC20BalanceMapping` | Token counters, full transfer history, current balances                                      |
-| `AnalyticTransactionLog` / `AnalyticDailyLog`          | Analytics snapshots                                                                             |
+| `EcosystemDaily`                                       | End of day equity pool (home chain) and savings balance (per chain)                          |
 | `StablecoinBridgeStatus` / `StablecoinBridgeHistory`   | Swap bridge state and per-log history, amounts in ZCHF units. V1 history is approximate      |
 | `CommonEcosystem`                                      | Key-value counters, one row per chain and key. Protocol totals are the sum over chains       |
 | `FCSWrapped`/`FCSDeposit`/etc.                         | FCS (ERC-4626 vault wrapping Equity 1:1) events                                              |

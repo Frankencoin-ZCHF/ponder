@@ -13,7 +13,7 @@ export * from './schema/MintingRevenue';
 export * from './schema/PositionAggregates';
 export * from './schema/RollerV2';
 export * from './schema/Savings';
-export * from './schema/TransactionLog';
+export * from './schema/EcosystemDaily';
 export * from './schema/TransferReference';
 export * from './schema/Votes';
 export * from './schema/StablecoinBridge';

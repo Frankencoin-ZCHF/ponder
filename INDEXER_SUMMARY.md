@@ -175,34 +175,21 @@ Position migrations: collateral withdrawn from source + deposited to target, ZCH
 ---
 
 ### Analytics
-`AnalyticTransactionLog`, `AnalyticDailyLog`
+`EcosystemDaily`
 
-Full ecosystem snapshot on every tracked transaction (TransactionLog) and daily rollup (DailyLog). Metrics include: ZCHF supply, equity balance, savings balance, FPS supply and price, V1/V2 minted totals, both lead rates, projected and realized net earnings (365-day rolling window).
-
-Always on. Written on the chain where Equity lives.
-
----
+One row per chain and day with activity. The home chain holds equity, FPS supply and price, booked profits and losses and earnings per FPS; every chain holds its savings balance. `/ecosystem/daily` combines them and adds the rolling 365-day earnings.
 
 ### Common / Utility
 `CommonActiveUser`, `CommonEcosystem`
 
-`CommonEcosystem` is a key-value store for global aggregates: `Equity:Profits`, `Equity:Losses`, `Equity:EarningsPerFPS`, `Savings:TotalSaved`, etc. Used as a fast lookup by `updateTransactionLog`.
+`CommonEcosystem` is a key-value store for global aggregates: `Equity:Profits`, `Equity:Losses`, `Equity:EarningsPerFPS`, `Savings:TotalSaved`, etc. Used as a fast lookup by `recordEquity`.
 
 ---
 
 ## Helper Libraries
 
-### `src/lib/TransactionLog.ts`
-
-`updateTransactionLog()` — writes analytics snapshots to `AnalyticTransactionLog` / `AnalyticDailyLog`.
-
-**Guards:**
-1. `if (process.env.ENABLE_TRANSACTION_LOG !== 'true') return;`
-2. `if (chainId != mainnet.id) return;`
-
-Both guards are at the top of the function. All call sites in handler files are active — the env var is the single toggle.
-
-Called from: `Equity.ts`, `Frankencoin.ts`, `CCIPBridgedAccounting.ts`, `SavingsV2.ts`, `SavingsReferral.ts`, `Leadrate.ts`, `ERC20MintBurn.ts`.
+### `src/lib/EcosystemDaily.ts`
+`recordEquity()` and `recordSavings()` write the daily row of the event's chain.
 
 ### `src/lib/ERC20MintBurn.ts`
 
@@ -249,7 +236,7 @@ L2 start blocks are in `ponder.config.ts` per chain (e.g. Optimism `UniswapAmpli
 
 ## Known Limitations
 
-- **Analytics are mainnet-only.** `updateTransactionLog` skips all L2 events by design.
+- **A handler never sums chains.** Chains are indexed independently, so sums are built at query time.
 - **Savings balances exclude real-time accrual.** Calculate off-chain or call the contract.
 - **Position tables store current state.** Use `MintingUpdateV{n}` for historical snapshots. `PositionAggregatesV{n}History` gives aggregate history.
 - **`context.client` is chain-locked** to the event's chain.

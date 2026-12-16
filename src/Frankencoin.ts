@@ -2,7 +2,7 @@ import { ponder, type Context } from 'ponder:registry';
 import { CommonEcosystem, EarningsIndex, ERC20Status, FrankencoinMinter, FrankencoinProfitLoss } from 'ponder:schema';
 import { parseEther } from 'viem';
 import { EquityABI } from '@frankencoin/zchf';
-import { updateTransactionLog } from './lib/TransactionLog';
+import { recordEquity } from './lib/EcosystemDaily';
 import { normalizeAddress } from './utils/format';
 import { hasEquity, requireAddress } from './lib/Chain';
 import { touch } from './lib/SyncState';
@@ -26,6 +26,14 @@ async function fpsSupply(context: Context<'Frankencoin:Profit' | 'Frankencoin:Lo
 	const token = normalizeAddress(requireAddress(context.chain.id, 'equity'));
 	const status = await context.db.find(ERC20Status, { chainId: context.chain.id, token });
 	return status?.supply ?? 0n;
+}
+
+/** Running total of the home chain's own events. Unlike `Equity:Profits` and `Losses`, settlements are not deducted. */
+async function addBooked(context: Context<'Frankencoin:Profit' | 'Frankencoin:Loss'>, id: string, amount: bigint) {
+	await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id, value: '', amount })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + amount }));
 }
 
 /** Advances the earnings index and records it, together with the price, for reports. */
@@ -88,6 +96,7 @@ ponder.on('Frankencoin:Profit', async ({ event, context }) => {
 		const perToken = fpsTotalSupply > 0n ? (event.args.amount * parseEther('1')) / fpsTotalSupply : 0n;
 		earningsPerFPS.amount = perToken;
 
+		await addBooked(context, 'Equity:BookedProfits', event.args.amount);
 		await addEarningsPerFPS(context, event, perToken);
 	}
 
@@ -104,17 +113,7 @@ ponder.on('Frankencoin:Profit', async ({ event, context }) => {
 		perFPS: earningsPerFPS.amount,
 	});
 
-	// update analytics
-	await updateTransactionLog({
-		client: context.client,
-		db: context.db,
-		chainId: context.chain.id,
-		blockNumber: event.block.number,
-		timestamp: event.block.timestamp,
-		kind: 'Equity:Profit',
-		amount: event.args.amount,
-		txHash: event.transaction.hash,
-	});
+	if (isHomeChain) await recordEquity(context, event);
 });
 
 ponder.on('Frankencoin:Loss', async ({ event, context }) => {
@@ -153,6 +152,7 @@ ponder.on('Frankencoin:Loss', async ({ event, context }) => {
 		const perToken = fpsTotalSupply > 0n ? -(event.args.amount * parseEther('1')) / fpsTotalSupply : 0n;
 		earningsPerFPS.amount = perToken;
 
+		await addBooked(context, 'Equity:BookedLosses', event.args.amount);
 		await addEarningsPerFPS(context, event, perToken);
 	}
 
@@ -169,17 +169,7 @@ ponder.on('Frankencoin:Loss', async ({ event, context }) => {
 		perFPS: earningsPerFPS.amount,
 	});
 
-	// update analytics
-	await updateTransactionLog({
-		client: context.client,
-		db: context.db,
-		chainId: context.chain.id,
-		blockNumber: event.block.number,
-		timestamp: event.block.timestamp,
-		kind: 'Equity:Loss',
-		amount: event.args.amount,
-		txHash: event.transaction.hash,
-	});
+	if (isHomeChain) await recordEquity(context, event);
 });
 
 ponder.on('Frankencoin:MinterApplied', async ({ event, context }) => {

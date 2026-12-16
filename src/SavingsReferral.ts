@@ -9,6 +9,7 @@ import {
 	SavingsStatus,
 } from 'ponder:schema';
 import { Address, zeroAddress } from 'viem';
+import { recordSavings } from './lib/EcosystemDaily';
 import { getSavingsRate } from './lib/SavingsRate';
 import { normalizeAddress } from './utils/format';
 import { touch } from './lib/SyncState';
@@ -49,6 +50,8 @@ ponder.on('SavingsReferral:Saved', async ({ event, context }) => {
 		.onConflictDoUpdate((current) => ({
 			amount: current.amount + amount,
 		}));
+
+	await recordSavings(context, event, amount);
 
 	// update global status
 	const status = await context.db
@@ -170,6 +173,8 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 		.onConflictDoUpdate((current) => ({
 			amount: current.amount + interest,
 		}));
+
+	await recordSavings(context, event, credited);
 
 	// update global status
 	const status = await context.db
@@ -315,6 +320,8 @@ ponder.on('SavingsReferral:Withdrawn', async ({ event, context }) => {
 		.onConflictDoUpdate((current) => ({
 			amount: current.amount + amount,
 		}));
+
+	await recordSavings(context, event, -amount);
 
 	// update global status
 	const status = await context.db

@@ -1,6 +1,5 @@
 import { ponder } from 'ponder:registry';
 import { CommonEcosystem, FrankencoinProfitLoss, BridgedAccountingReceivedSettlement } from 'ponder:schema';
-import { updateTransactionLog } from './lib/TransactionLog';
 import { normalizeAddress } from './utils/format';
 import { touch } from './lib/SyncState';
 
@@ -74,18 +73,6 @@ ponder.on('CCIPBridgedAccounting:ReceivedProfits', async ({ event, context }) =>
 		losses: losses.amount,
 		perFPS: 0n,
 	});
-
-	// update analytics
-	await updateTransactionLog({
-		client: context.client,
-		db: context.db,
-		chainId: context.chain.id,
-		blockNumber: event.block.number,
-		timestamp: event.block.timestamp,
-		kind: 'BridgedAccounting:ReceivedProfits',
-		amount: event.args.amount,
-		txHash: event.transaction.hash,
-	});
 });
 
 ponder.on('CCIPBridgedAccounting:ReceivedLosses', async ({ event, context }) => {
@@ -145,18 +132,6 @@ ponder.on('CCIPBridgedAccounting:ReceivedLosses', async ({ event, context }) => 
 		profits: profits.amount,
 		losses: losses.amount,
 		perFPS: 0n,
-	});
-
-	// update analytics
-	await updateTransactionLog({
-		client: context.client,
-		db: context.db,
-		chainId: context.chain.id,
-		blockNumber: event.block.number,
-		timestamp: event.block.timestamp,
-		kind: 'BridgedAccounting:ReceivedLosses',
-		amount: amount,
-		txHash: event.transaction.hash,
 	});
 });
 
