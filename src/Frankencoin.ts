@@ -36,13 +36,11 @@ async function addEarningsPerFPS(
 ) {
 	const chainId = context.chain.id;
 
-	const [running, price] = await Promise.all([
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId, id: 'Equity:EarningsPerFPS', value: '', amount: perToken })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + perToken })),
-		context.client.readContract({ abi: EquityABI, address: requireAddress(chainId, 'equity'), functionName: 'price' }),
-	]);
+	const running = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId, id: 'Equity:EarningsPerFPS', value: '', amount: perToken })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + perToken }));
+	const price = await context.client.readContract({ abi: EquityABI, address: requireAddress(chainId, 'equity'), functionName: 'price' });
 
 	await context.db.insert(EarningsIndex).values({
 		chainId,
@@ -60,32 +58,30 @@ ponder.on('Frankencoin:Profit', async ({ event, context }) => {
 	const minter = normalizeAddress(event.args.reportingMinter);
 	const isHomeChain = hasEquity(context.chain.id);
 
-	// upsert all independent counters + optional fpsTotalSupply read in parallel
-	const [counter, , profits, losses, fpsTotalSupply] = await Promise.all([
-		// upsert ProfitLossCounter
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:ProfitLossCounter', value: '', amount: 1n })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + 1n })),
-		// upsert ProfitCounter
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:ProfitCounter', value: '', amount: 1n })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + 1n })),
-		// upsert Profits
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:Profits', value: '', amount: event.args.amount })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + event.args.amount })),
-		// upsert Losses
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:Losses', value: '', amount: 0n })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + 0n })),
-		// FPS supply at exactly this log. An eth_call would return the supply at the end of the block,
-		// which is wrong when FPS is minted or burned later in the same block.
-		isHomeChain ? fpsSupply(context) : Promise.resolve(0n),
-	]);
+	// one query at a time: handlers share a single database connection
+	// upsert ProfitLossCounter
+	const counter = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:ProfitLossCounter', value: '', amount: 1n })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + 1n }));
+	// upsert ProfitCounter
+	await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:ProfitCounter', value: '', amount: 1n })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + 1n }));
+	// upsert Profits
+	const profits = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:Profits', value: '', amount: event.args.amount })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + event.args.amount }));
+	// upsert Losses
+	const losses = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:Losses', value: '', amount: 0n })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + 0n }));
+	// FPS supply at exactly this log. An eth_call would return the supply at the end of the block,
+	// which is wrong when FPS is minted or burned later in the same block.
+	const fpsTotalSupply = isHomeChain ? await fpsSupply(context) : 0n;
 
 	let earningsPerFPS = { amount: 0n };
 	if (isHomeChain) {
@@ -127,32 +123,30 @@ ponder.on('Frankencoin:Loss', async ({ event, context }) => {
 	const minter = normalizeAddress(event.args.reportingMinter);
 	const isHomeChain = hasEquity(context.chain.id);
 
-	// upsert all independent counters + optional fpsTotalSupply read in parallel
-	const [counter, , profits, losses, fpsTotalSupply] = await Promise.all([
-		// upsert ProfitLossCounter
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:ProfitLossCounter', value: '', amount: 1n })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + 1n })),
-		// upsert LossCounter
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:LossCounter', value: '', amount: 1n })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + 1n })),
-		// upsert Profits
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:Profits', value: '', amount: 0n })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + 0n })),
-		// upsert Losses
-		context.db
-			.insert(CommonEcosystem)
-			.values({ chainId: context.chain.id, id: 'Equity:Losses', value: '', amount: event.args.amount })
-			.onConflictDoUpdate((current) => ({ amount: current.amount + event.args.amount })),
-		// FPS supply at exactly this log. An eth_call would return the supply at the end of the block,
-		// which is wrong when FPS is minted or burned later in the same block.
-		isHomeChain ? fpsSupply(context) : Promise.resolve(0n),
-	]);
+	// one query at a time: handlers share a single database connection
+	// upsert ProfitLossCounter
+	const counter = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:ProfitLossCounter', value: '', amount: 1n })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + 1n }));
+	// upsert LossCounter
+	await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:LossCounter', value: '', amount: 1n })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + 1n }));
+	// upsert Profits
+	const profits = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:Profits', value: '', amount: 0n })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + 0n }));
+	// upsert Losses
+	const losses = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:Losses', value: '', amount: event.args.amount })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + event.args.amount }));
+	// FPS supply at exactly this log. An eth_call would return the supply at the end of the block,
+	// which is wrong when FPS is minted or burned later in the same block.
+	const fpsTotalSupply = isHomeChain ? await fpsSupply(context) : 0n;
 
 	let earningsPerFPS = { amount: 0n };
 	if (isHomeChain) {

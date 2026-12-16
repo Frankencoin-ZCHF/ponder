@@ -34,35 +34,33 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 
 	// invested or redeemed
 	if (shares > 0n) {
-		await Promise.all([
-			// cnt invested
-			context.db
-				.insert(CommonEcosystem)
-				.values({ chainId: context.chain.id, id: 'Equity:InvestedCounter', value: '', amount: 1n })
-				.onConflictDoUpdate((current) => ({ amount: current.amount + 1n })),
-			// accum.
-			context.db
-				.insert(CommonEcosystem)
-				.values({ chainId: context.chain.id, id: 'Equity:Invested', value: '', amount: amount })
-				.onConflictDoUpdate((current) => ({ amount: current.amount + amount })),
-			// calc fee PPM for raw data
-			context.db
-				.insert(CommonEcosystem)
-				.values({ chainId: context.chain.id, id: 'Equity:InvestedFeePaidPPM', value: '', amount: amount * 3000n })
-				.onConflictDoUpdate((current) => ({ amount: current.amount + amount * 3000n })),
-			// update trades, unique key
-			context.db.insert(EquityTrade).values({
-				chainId: context.chain.id,
-				kind: 'Invested',
-				count: counter.amount,
-				trader,
-				amount,
-				shares,
-				price,
-				created: time,
-				txHash: event.transaction.hash,
-			}),
-		]);
+		// cnt invested
+		await context.db
+			.insert(CommonEcosystem)
+			.values({ chainId: context.chain.id, id: 'Equity:InvestedCounter', value: '', amount: 1n })
+			.onConflictDoUpdate((current) => ({ amount: current.amount + 1n }));
+		// accum.
+		await context.db
+			.insert(CommonEcosystem)
+			.values({ chainId: context.chain.id, id: 'Equity:Invested', value: '', amount: amount })
+			.onConflictDoUpdate((current) => ({ amount: current.amount + amount }));
+		// calc fee PPM for raw data
+		await context.db
+			.insert(CommonEcosystem)
+			.values({ chainId: context.chain.id, id: 'Equity:InvestedFeePaidPPM', value: '', amount: amount * 3000n })
+			.onConflictDoUpdate((current) => ({ amount: current.amount + amount * 3000n }));
+		// update trades, unique key
+		await context.db.insert(EquityTrade).values({
+			chainId: context.chain.id,
+			kind: 'Invested',
+			count: counter.amount,
+			trader,
+			amount,
+			shares,
+			price,
+			created: time,
+			txHash: event.transaction.hash,
+		});
 
 		await updateTransactionLog({
 			client: context.client,
@@ -75,35 +73,33 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 			txHash: event.transaction.hash,
 		});
 	} else {
-		await Promise.all([
-			// cnt redeemed
-			context.db
-				.insert(CommonEcosystem)
-				.values({ chainId: context.chain.id, id: 'Equity:RedeemedCounter', value: '', amount: 1n })
-				.onConflictDoUpdate((current) => ({ amount: current.amount + 1n })),
-			// accum.
-			context.db
-				.insert(CommonEcosystem)
-				.values({ chainId: context.chain.id, id: 'Equity:Redeemed', value: '', amount: amount })
-				.onConflictDoUpdate((current) => ({ amount: current.amount + amount })),
-			// calc fee PPM for raw data
-			context.db
-				.insert(CommonEcosystem)
-				.values({ chainId: context.chain.id, id: 'Equity:RedeemedFeePaidPPM', value: '', amount: amount * 3000n })
-				.onConflictDoUpdate((current) => ({ amount: current.amount + amount * 3000n })),
-			// update trades, unique key
-			context.db.insert(EquityTrade).values({
-				chainId: context.chain.id,
-				kind: 'Redeemed',
-				count: counter.amount,
-				trader,
-				amount,
-				shares,
-				price,
-				created: time,
-				txHash: event.transaction.hash,
-			}),
-		]);
+		// cnt redeemed
+		await context.db
+			.insert(CommonEcosystem)
+			.values({ chainId: context.chain.id, id: 'Equity:RedeemedCounter', value: '', amount: 1n })
+			.onConflictDoUpdate((current) => ({ amount: current.amount + 1n }));
+		// accum.
+		await context.db
+			.insert(CommonEcosystem)
+			.values({ chainId: context.chain.id, id: 'Equity:Redeemed', value: '', amount: amount })
+			.onConflictDoUpdate((current) => ({ amount: current.amount + amount }));
+		// calc fee PPM for raw data
+		await context.db
+			.insert(CommonEcosystem)
+			.values({ chainId: context.chain.id, id: 'Equity:RedeemedFeePaidPPM', value: '', amount: amount * 3000n })
+			.onConflictDoUpdate((current) => ({ amount: current.amount + amount * 3000n }));
+		// update trades, unique key
+		await context.db.insert(EquityTrade).values({
+			chainId: context.chain.id,
+			kind: 'Redeemed',
+			count: counter.amount,
+			trader,
+			amount,
+			shares,
+			price,
+			created: time,
+			txHash: event.transaction.hash,
+		});
 
 		await updateTransactionLog({
 			client: context.client,
