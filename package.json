@@ -19,7 +19,7 @@
 	"dependencies": {
 		"@frankencoin/zchf": "^0.3.30",
 		"hono": "^4.12.6",
-		"ponder": "^0.17.9",
+		"ponder": "^0.18.10",
 		"viem": "^2.55.11"
 	},
 	"devDependencies": {
@@ -29,6 +29,6 @@
 		"typescript": "^5.9.3"
 	},
 	"engines": {
-		"node": ">=22"
+		"node": ">=22.12"
 	}
 }
