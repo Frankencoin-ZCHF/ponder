@@ -24,7 +24,6 @@ import {
 	StablecoinBridgeV2ABI,
 	TransferReferenceABI,
 	UniswapAmplifierABI,
-	UniswapV3PoolABI,
 } from '@frankencoin/zchf';
 import { requireAddress } from './src/lib/Chain';
 
@@ -236,10 +235,6 @@ export default createConfig({
 		},
 
 		// ### COMMON CONTRACTS ###
-		UniswapV3Pool: {
-			abi: UniswapV3PoolABI,
-			chain: { [mainnet.name]: at(mainnet.id, 'uniswapPoolV3ZCHFUSDT') },
-		},
 		ERC20: {
 			abi: erc20Abi,
 			chain: {

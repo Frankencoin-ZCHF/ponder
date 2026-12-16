@@ -11,7 +11,6 @@ export type SyncDomain =
 	| 'leadrate'
 	| 'minters'
 	| 'positions'
-	| 'prices'
 	| 'roller'
 	| 'savings'
 	| 'tokens'

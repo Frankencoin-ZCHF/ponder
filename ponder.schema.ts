@@ -11,7 +11,6 @@ export * from './schema/MinterGovernance';
 export * from './schema/Position';
 export * from './schema/MintingRevenue';
 export * from './schema/PositionAggregates';
-export * from './schema/PriceDiscovery';
 export * from './schema/RollerV2';
 export * from './schema/Savings';
 export * from './schema/TransactionLog';

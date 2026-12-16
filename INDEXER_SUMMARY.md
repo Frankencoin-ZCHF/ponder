@@ -36,7 +36,6 @@ Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes even
 - Position V1 + V2 — factory-discovered from `PositionOpened` events
 - Savings V2 + SavingsReferral
 - Position Roller V2
-- Uniswap V3 ZCHF/USDT price pool
 - CCIP Bridge Accounting
 - FCS — ERC-4626 vault wrapping Equity 1:1
 - MainnetVotes — FCS vote CCIPSender (auto-deployed by FCS's constructor)
@@ -148,13 +147,6 @@ Payments with memos and cross-chain transfers. Captures `reference` string (paym
 
 ---
 
-### Price Discovery
-`PriceDiscovery`
-
-ZCHF price from Uniswap V3 ZCHF/USDT pool swaps on mainnet.
-
----
-
 ### Amplifier (mainnet + Optimism)
 `AmplifierStatus`, `AmplifierPosition`, `AmplifierActivity`
 
@@ -244,7 +236,6 @@ Writes per event:
 Frankencoin / Equity:   18451518
 MintingHub V1:          18451536
 MintingHub V2:          21280757
-Uniswap V3 Pool:        19122801
 SavingsReferral:        22536327
 CCIP Bridge:            22623055
 TransferReference:      22678761
