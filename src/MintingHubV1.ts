@@ -29,14 +29,10 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 
 	const created: bigint = event.block.timestamp;
 
-	const isOriginal: boolean = !event.transaction.input.includes('0x5cb47919');
-	const isClone: boolean = !isOriginal;
-
-	const original: `0x${string}` = isOriginal ? position : (`0x${event.transaction.input.slice(34, 74)}` as `0x${string}`);
-
 	// ------------------------------------------------------------------
 	// CONST + ERC20 + CHANGEABLE (all independent, fetch in parallel)
 	const [
+		original,
 		minimumCollateral,
 		annualInterestPPM,
 		reserveContribution,
@@ -51,6 +47,8 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 		minted,
 		cooldown,
 	] = await Promise.all([
+		// not from the calldata: a clone of a clone belongs to the family's original
+		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'original' }),
 		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'minimumCollateral' }),
 		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'annualInterestPPM' }),
 		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'reserveContribution' }),
@@ -70,6 +68,8 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 
 	await ensureToken(context, collateral);
 
+	const isOriginal = normalizeAddress(original) === normalizeAddress(position);
+
 	// V1 deny() sets cooldown = type(uint256).max
 	const denied = cooldown === maxUint256;
 
@@ -77,7 +77,7 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 	// ------------------------------------------------------------------
 	// ------------------------------------------------------------------
 	// If clone, update original position
-	if (isClone) {
+	if (!isOriginal) {
 		const [originalLimitForClones, originalAvailableForClones] = await Promise.all([
 			client.readContract({ abi: PositionV1ABI, address: original, functionName: 'limit' }),
 			client.readContract({ abi: PositionV1ABI, address: original, functionName: 'limitForClones' }),
