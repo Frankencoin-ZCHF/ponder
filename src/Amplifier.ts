@@ -3,6 +3,7 @@ import { AmplifierActivity, AmplifierPosition, AmplifierStatus } from 'ponder:sc
 import { Address, Hex } from 'viem';
 import { AmplifiedPositionABI, UniswapAmplifierABI } from '@frankencoin/zchf';
 import { normalizeAddress } from './utils/format';
+import { touch } from './lib/SyncState';
 
 /*
 Events
@@ -69,6 +70,8 @@ async function ensureAmplifierStatus(context: AmplifierContext, amplifier: Addre
 
 // event AmplifiedPositionCreated(address position);
 ponder.on('UniswapAmplifier:AmplifiedPositionCreated', async ({ event, context }) => {
+	await touch(context, event, 'amplifier');
+
 	const { db, client, chain } = context;
 	const chainId = chain.id;
 	const amplifier = event.log.address;
@@ -107,6 +110,8 @@ ponder.on('UniswapAmplifier:AmplifiedPositionCreated', async ({ event, context }
 
 // event Borrowed(uint256 borrowed, uint256 totalBorrowed);
 ponder.on('UniswapAmplifier:Borrowed', async ({ event, context }) => {
+	await touch(context, event, 'amplifier');
+
 	const { db, chain } = context;
 	const amplifier = event.log.address;
 
@@ -120,6 +125,8 @@ ponder.on('UniswapAmplifier:Borrowed', async ({ event, context }) => {
 
 // event Repaid(uint256 amount, uint256 totalBorrowed);
 ponder.on('UniswapAmplifier:Repaid', async ({ event, context }) => {
+	await touch(context, event, 'amplifier');
+
 	const { db, chain } = context;
 	const amplifier = event.log.address;
 
@@ -132,6 +139,8 @@ ponder.on('UniswapAmplifier:Repaid', async ({ event, context }) => {
 
 // event Mint(uint128 liquidityAdded, uint256 token0, uint256 token1, uint256 borrowed);
 ponder.on('AmplifiedPosition:Mint', async ({ event, context }) => {
+	await touch(context, event, 'amplifier');
+
 	await handlePositionActivity(context, {
 		kind: 'Mint',
 		position: event.log.address,
@@ -149,6 +158,8 @@ ponder.on('AmplifiedPosition:Mint', async ({ event, context }) => {
 
 // event Burn(uint128 liquidityRemoved, uint256 token0, uint256 token1, uint256 repaid);
 ponder.on('AmplifiedPosition:Burn', async ({ event, context }) => {
+	await touch(context, event, 'amplifier');
+
 	await handlePositionActivity(context, {
 		kind: 'Burn',
 		position: event.log.address,
@@ -235,6 +246,8 @@ async function handlePositionActivity(context: AmplifierContext, a: PositionActi
 
 // event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 ponder.on('AmplifiedPosition:OwnershipTransferred', async ({ event, context }) => {
+	await touch(context, event, 'amplifier');
+
 	const { db, chain } = context;
 	const chainId = chain.id;
 	const position = normalizeAddress(event.log.address);

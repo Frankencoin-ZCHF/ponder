@@ -176,6 +176,9 @@ export default createConfig({
 		},
 	},
 	contracts: {
+		// Minting, savings and roller contracts take one `chain` entry per deployment. Handlers are chain agnostic:
+		// adding a chain means adding its entry here (addresses and start block from `@frankencoin/zchf`).
+
 		// ### NATIVE CONTRACT ###
 		Frankencoin: {
 			// Core
@@ -230,54 +233,66 @@ export default createConfig({
 			startBlock: block[mainnet.id].fcs,
 		},
 		MintingHubV1: {
-			// V1
-			chain: mainnet.name,
 			abi: MintingHubV1ABI,
-			address: addr[mainnet.id].mintingHubV1,
-			startBlock: block[mainnet.id].mintingHubV1,
+			chain: {
+				[mainnet.name]: {
+					address: addr[mainnet.id].mintingHubV1,
+					startBlock: block[mainnet.id].mintingHubV1,
+				},
+			},
 		},
 		PositionV1: {
-			// V1
-			chain: mainnet.name,
 			abi: PositionV1ABI,
-			address: factory({
-				address: addr[mainnet.id].mintingHubV1,
-				event: openPositionEventV1,
-				parameter: 'position',
-			}),
-			startBlock: block[mainnet.id].mintingHubV1,
+			chain: {
+				[mainnet.name]: {
+					address: factory({
+						address: addr[mainnet.id].mintingHubV1,
+						event: openPositionEventV1,
+						parameter: 'position',
+					}),
+					startBlock: block[mainnet.id].mintingHubV1,
+				},
+			},
 		},
 		MintingHubV2: {
-			// V2
-			chain: mainnet.name,
 			abi: MintingHubV2ABI,
-			address: addr[mainnet.id].mintingHubV2,
-			startBlock: block[mainnet.id].mintingHubV2,
+			chain: {
+				[mainnet.name]: {
+					address: addr[mainnet.id].mintingHubV2,
+					startBlock: block[mainnet.id].mintingHubV2,
+				},
+			},
 		},
 		PositionV2: {
-			// V2
-			chain: mainnet.name,
 			abi: PositionV2ABI,
-			address: factory({
-				address: addr[mainnet.id].mintingHubV2,
-				event: openPositionEventV2,
-				parameter: 'position',
-			}),
-			startBlock: block[mainnet.id].mintingHubV2,
+			chain: {
+				[mainnet.name]: {
+					address: factory({
+						address: addr[mainnet.id].mintingHubV2,
+						event: openPositionEventV2,
+						parameter: 'position',
+					}),
+					startBlock: block[mainnet.id].mintingHubV2,
+				},
+			},
 		},
 		SavingsV2: {
-			// V2
-			chain: mainnet.name,
 			abi: SavingsV2ABI,
-			address: addr[mainnet.id].savingsV2,
-			startBlock: block[mainnet.id].mintingHubV2,
+			chain: {
+				[mainnet.name]: {
+					address: addr[mainnet.id].savingsV2,
+					startBlock: block[mainnet.id].mintingHubV2,
+				},
+			},
 		},
 		RollerV2: {
-			// V2
-			chain: mainnet.name,
 			abi: PositionRollerV2ABI,
-			address: addr[mainnet.id].rollerV2,
-			startBlock: block[mainnet.id].mintingHubV2,
+			chain: {
+				[mainnet.name]: {
+					address: addr[mainnet.id].rollerV2,
+					startBlock: block[mainnet.id].mintingHubV2,
+				},
+			},
 		},
 		Leadrate: {
 			// incl. SavingsV2, SavingsReferral, BridgedSavingsReferal
@@ -653,6 +668,17 @@ export default createConfig({
 				[sonic.name]: {
 					address: [addr[sonic.id].ccipBridgedFrankencoin],
 					startBlock: block[sonic.id].ccipBridgedFrankencoin,
+				},
+			},
+		},
+	},
+	blocks: {
+		// State of open positions, see src/PositionSnapshot.ts. One entry per chain with minting.
+		OpenPositions: {
+			chain: {
+				[mainnet.name]: {
+					startBlock: 'latest',
+					interval: 5, // ~1 minute
 				},
 			},
 		},

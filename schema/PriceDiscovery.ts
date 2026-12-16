@@ -3,6 +3,7 @@ import { onchainTable, primaryKey } from 'ponder';
 export const PriceDiscovery = onchainTable(
 	'PriceDiscovery',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		txHash: t.hex(),
 		sender: t.hex(),
 		source: t.text().notNull(),
@@ -13,6 +14,6 @@ export const PriceDiscovery = onchainTable(
 		oracle: t.bigint().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.source, table.blockheight, table.count] }),
+		pk: primaryKey({ columns: [table.chainId, table.source, table.blockheight, table.count] }),
 	})
 );

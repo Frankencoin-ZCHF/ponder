@@ -2,6 +2,7 @@ import { ponder } from 'ponder:registry';
 import { CommonEcosystem, EquityDelegation, EquityTrade, EquityTradeChart } from 'ponder:schema';
 import { Address } from 'viem';
 import { updateTransactionLog } from './lib/TransactionLog';
+import { touch } from './lib/SyncState';
 
 /*
 Events
@@ -11,6 +12,8 @@ Equity:Delegation
 */
 
 ponder.on('Equity:Trade', async ({ event, context }) => {
+	await touch(context, event, 'equity');
+
 	const trader: Address = event.args.who;
 	const amount: bigint = event.args.totPrice;
 	const shares: bigint = event.args.amount;
@@ -20,6 +23,7 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 	const counter = await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Equity:TradeCounter',
 			value: '',
 			amount: 1n,
@@ -34,20 +38,21 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 			// cnt invested
 			context.db
 				.insert(CommonEcosystem)
-				.values({ id: 'Equity:InvestedCounter', value: '', amount: 1n })
+				.values({ chainId: context.chain.id, id: 'Equity:InvestedCounter', value: '', amount: 1n })
 				.onConflictDoUpdate((current) => ({ amount: current.amount + 1n })),
 			// accum.
 			context.db
 				.insert(CommonEcosystem)
-				.values({ id: 'Equity:Invested', value: '', amount: amount })
+				.values({ chainId: context.chain.id, id: 'Equity:Invested', value: '', amount: amount })
 				.onConflictDoUpdate((current) => ({ amount: current.amount + amount })),
 			// calc fee PPM for raw data
 			context.db
 				.insert(CommonEcosystem)
-				.values({ id: 'Equity:InvestedFeePaidPPM', value: '', amount: amount * 3000n })
+				.values({ chainId: context.chain.id, id: 'Equity:InvestedFeePaidPPM', value: '', amount: amount * 3000n })
 				.onConflictDoUpdate((current) => ({ amount: current.amount + amount * 3000n })),
 			// update trades, unique key
 			context.db.insert(EquityTrade).values({
+				chainId: context.chain.id,
 				kind: 'Invested',
 				count: counter.amount,
 				trader,
@@ -74,20 +79,21 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 			// cnt redeemed
 			context.db
 				.insert(CommonEcosystem)
-				.values({ id: 'Equity:RedeemedCounter', value: '', amount: 1n })
+				.values({ chainId: context.chain.id, id: 'Equity:RedeemedCounter', value: '', amount: 1n })
 				.onConflictDoUpdate((current) => ({ amount: current.amount + 1n })),
 			// accum.
 			context.db
 				.insert(CommonEcosystem)
-				.values({ id: 'Equity:Redeemed', value: '', amount: amount })
+				.values({ chainId: context.chain.id, id: 'Equity:Redeemed', value: '', amount: amount })
 				.onConflictDoUpdate((current) => ({ amount: current.amount + amount })),
 			// calc fee PPM for raw data
 			context.db
 				.insert(CommonEcosystem)
-				.values({ id: 'Equity:RedeemedFeePaidPPM', value: '', amount: amount * 3000n })
+				.values({ chainId: context.chain.id, id: 'Equity:RedeemedFeePaidPPM', value: '', amount: amount * 3000n })
 				.onConflictDoUpdate((current) => ({ amount: current.amount + amount * 3000n })),
 			// update trades, unique key
 			context.db.insert(EquityTrade).values({
+				chainId: context.chain.id,
 				kind: 'Redeemed',
 				count: counter.amount,
 				trader,
@@ -114,6 +120,7 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 	await context.db
 		.insert(EquityTradeChart)
 		.values({
+			chainId: context.chain.id,
 			timestamp: time,
 			lastPrice: price,
 		})
@@ -123,9 +130,12 @@ ponder.on('Equity:Trade', async ({ event, context }) => {
 });
 
 ponder.on('Equity:Delegation', async ({ event, context }) => {
+	await touch(context, event, 'equity');
+
 	await context.db
 		.insert(EquityDelegation)
 		.values({
+			chainId: context.chain.id,
 			owner: event.args.from,
 			delegatedTo: event.args.to,
 		})

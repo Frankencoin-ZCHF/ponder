@@ -1,15 +1,8 @@
-import { ADDRESS, SavingsV2ABI } from '@frankencoin/zchf';
 import { ponder } from 'ponder:registry';
-import {
-	MintingHubV2MintingUpdateV2,
-	MintingHubV2OwnerTransfersV2,
-	MintingHubV2PositionV2,
-	MintingHubV2Status,
-	PositionAggregatesV2,
-	PositionAggregatesV2History,
-} from 'ponder:schema';
-import { mainnet } from 'viem/chains';
-import { and, eq, gt } from 'ponder';
+import { MintingUpdate, PositionOwnerTransfer } from 'ponder:schema';
+import { requireAddress } from './lib/Chain';
+import { countPosition, findPosition, updatePosition } from './lib/Positions';
+import { getSavingsRate } from './lib/SavingsRate';
 import { normalizeAddress } from './utils/format';
 import { resolvePositionOwner } from './utils/ownership';
 import { readWithFallback } from './utils/rpc';
@@ -29,49 +22,33 @@ ponder.on('PositionV2:MintingUpdate', async ({ event, context }) => {
 	const { collateral, price, minted } = event.args;
 	const positionAddress = event.log.address;
 
-	const position = await context.db.find(MintingHubV2PositionV2, {
-		position: normalizeAddress(positionAddress),
-	});
-
-	if (!position) {
-		console.error('PositionV2 not found in MintingUpdate event:', {
-			positionAddress,
-			collateral,
-			price,
-			minted,
-			txHash: event.transaction.hash,
-			blockNumber: event.block.number,
-		});
-		throw new Error('PositionV2 unknown in MintingUpdate');
-	}
+	const position = await findPosition(context, positionAddress);
+	if (!position) throw new Error(`PositionV2 ${positionAddress} unknown in MintingUpdate (tx ${event.transaction.hash})`);
 
 	// @dev: https://github.com/Frankencoin-ZCHF/ponder/issues/28
 	// Both views read collateral.balanceOf(this) internally (availableForMinting on a clone delegates to the
 	// original's availableForClones), so a collateral that reverts on balanceOf makes them revert. Treated as
 	// untrusted reads with a 0 fallback; every other position view used here is storage-only.
-	let availableForClones = 0n;
-	let availableForMinting = 0n;
-	if (position.isOriginal) {
-		availableForClones = await readWithFallback(
-			() => client.readContract({ abi: PositionV2.abi, address: positionAddress, functionName: 'availableForClones' }),
+	const [availableForClones, availableForMinting] = await Promise.all([
+		readWithFallback(
+			() => client.readContract({ abi: PositionV2.abi, address: position.original, functionName: 'availableForClones' }),
 			0n,
-			'position.availableForClones'
-		);
-	} else {
-		availableForMinting = await readWithFallback(
+			'original.availableForClones'
+		),
+		readWithFallback(
 			() => client.readContract({ abi: PositionV2.abi, address: positionAddress, functionName: 'availableForMinting' }),
 			0n,
 			'position.availableForMinting'
-		);
-	}
+		),
+	]);
 
 	const [cooldown, isClosed, baseRatePPM] = await Promise.all([
 		client.readContract({ abi: PositionV2.abi, address: positionAddress, functionName: 'cooldown' }),
 		client.readContract({ abi: PositionV2.abi, address: positionAddress, functionName: 'isClosed' }),
-		client.readContract({ abi: SavingsV2ABI, address: ADDRESS[mainnet.id].savingsV2, functionName: 'currentRatePPM' }),
+		getSavingsRate(context, requireAddress(context.chain.id, 'savingsV2')),
 	]);
 
-	await context.db.update(MintingHubV2PositionV2, { position: normalizeAddress(positionAddress) }).set({
+	await updatePosition(context, event, positionAddress, {
 		collateralBalance: collateral,
 		price,
 		minted,
@@ -81,47 +58,11 @@ ponder.on('PositionV2:MintingUpdate', async ({ event, context }) => {
 		closed: isClosed,
 	});
 
-	const openPositions = await context.db.sql
-		.select()
-		.from(MintingHubV2PositionV2)
-		.where(
-			and(eq(MintingHubV2PositionV2.closed, false), eq(MintingHubV2PositionV2.denied, false), gt(MintingHubV2PositionV2.minted, 0n))
-		);
+	const count = await countPosition(context, positionAddress, 'mintingUpdates');
 
-	let totalMinted = 0n;
-	let annualInterests = 0n;
-	for (const p of openPositions) {
-		totalMinted += p.minted;
-		annualInterests += (p.minted * BigInt(p.riskPremiumPPM + Number(baseRatePPM))) / 1_000_000n;
-	}
-
-	await context.db
-		.insert(PositionAggregatesV2)
-		.values({ chainId: context.chain.id, totalMinted, annualInterests, updated: event.block.timestamp })
-		.onConflictDoUpdate(() => ({ totalMinted, annualInterests, updated: event.block.timestamp }));
-
-	// Flat history snapshot
-	await context.db
-		.insert(PositionAggregatesV2History)
-		.values({ chainId: context.chain.id, updated: event.block.timestamp, totalMinted, annualInterests })
-		.onConflictDoUpdate(() => ({ totalMinted, annualInterests }));
-
-	const status = await context.db
-		.insert(MintingHubV2Status)
-		.values({
-			position: normalizeAddress(positionAddress),
-			ownerTransfersCounter: 0n,
-			mintingUpdatesCounter: 1n,
-			challengeStartedCounter: 0n,
-			challengeAvertedBidsCounter: 0n,
-			challengeSucceededBidsCounter: 0n,
-		})
-		.onConflictDoUpdate((current) => ({
-			mintingUpdatesCounter: current.mintingUpdatesCounter + 1n,
-		}));
-
-	const annualInterestPPM = baseRatePPM + position.riskPremiumPPM;
-	const isClone = normalizeAddress(position.original) !== normalizeAddress(position.position);
+	const riskPremiumPPM = position.riskPremiumPPM ?? 0;
+	const annualInterestPPM = baseRatePPM + riskPremiumPPM;
+	const isClone = !position.isOriginal;
 
 	const OneYear = 60 * 60 * 24 * 365;
 	const feeTimeframe = Math.floor(parseInt(position.expiration.toString()) - parseInt(event.block.timestamp.toString()));
@@ -129,6 +70,7 @@ ponder.on('PositionV2:MintingUpdate', async ({ event, context }) => {
 	const getFeePaid = (amount: bigint): bigint => (feePPM * amount) / 1_000_000n;
 
 	const resolvedOwner = await resolvePositionOwner(
+		context.chain.id,
 		normalizeAddress(position.owner),
 		normalizeAddress(positionAddress),
 		event.transaction.hash,
@@ -136,96 +78,61 @@ ponder.on('PositionV2:MintingUpdate', async ({ event, context }) => {
 	);
 
 	const sharedFields = {
+		chainId: context.chain.id,
+		count,
+		version: 2,
 		txHash: event.transaction.hash,
 		created: event.block.timestamp,
 		position: normalizeAddress(position.position),
 		owner: resolvedOwner,
 		isClone,
-		collateral: normalizeAddress(position.collateral),
-		collateralName: position.collateralName,
-		collateralSymbol: position.collateralSymbol,
-		collateralDecimals: position.collateralDecimals,
+		collateral: position.collateral,
 		size: collateral,
 		price,
 		minted,
 		annualInterestPPM,
 		basePremiumPPM: baseRatePPM,
-		riskPremiumPPM: position.riskPremiumPPM,
+		riskPremiumPPM: riskPremiumPPM,
 		reserveContribution: position.reserveContribution,
 		feeTimeframe,
 		feePPM: parseInt(feePPM.toString()),
 	};
 
-	if (status.mintingUpdatesCounter === 1n) {
-		await context.db.insert(MintingHubV2MintingUpdateV2).values({
-			count: 1n,
-			...sharedFields,
-			sizeAdjusted: collateral,
-			priceAdjusted: price,
-			mintedAdjusted: minted,
-			feePaid: getFeePaid(minted),
-		});
-	} else {
-		const prev = await context.db.find(MintingHubV2MintingUpdateV2, {
-			position: normalizeAddress(position.position),
-			count: status.mintingUpdatesCounter - 1n,
-		});
-		if (prev == null) throw new Error(`previous minting update not found.`);
+	const prev =
+		count === 1n ? null : await context.db.find(MintingUpdate, { chainId: context.chain.id, position: position.position, count: count - 1n });
+	if (count > 1n && !prev) throw new Error(`previous minting update not found.`);
 
-		const sizeAdjusted = collateral - prev.size;
-		const priceAdjusted = price - prev.price;
-		const mintedAdjusted = minted - prev.minted;
+	const mintedAdjusted = minted - (prev?.minted ?? 0n);
 
-		await context.db.insert(MintingHubV2MintingUpdateV2).values({
-			count: status.mintingUpdatesCounter,
-			...sharedFields,
-			sizeAdjusted,
-			priceAdjusted,
-			mintedAdjusted,
-			feePaid: mintedAdjusted > 0n ? getFeePaid(mintedAdjusted) : 0n,
-		});
-	}
+	await context.db.insert(MintingUpdate).values({
+		...sharedFields,
+		sizeAdjusted: collateral - (prev?.size ?? 0n),
+		priceAdjusted: price - (prev?.price ?? 0n),
+		mintedAdjusted,
+		feePaid: mintedAdjusted > 0n ? getFeePaid(mintedAdjusted) : 0n,
+	});
 });
 
 ponder.on('PositionV2:PositionDenied', async ({ event, context }) => {
-	const { client } = context;
+	const cooldown = await context.client.readContract({
+		abi: context.contracts.PositionV2.abi,
+		address: event.log.address,
+		functionName: 'cooldown',
+	});
 
-	const [position, cooldown] = await Promise.all([
-		context.db.find(MintingHubV2PositionV2, { position: normalizeAddress(event.log.address) }),
-		client.readContract({ abi: context.contracts.PositionV2.abi, address: event.log.address, functionName: 'cooldown' }),
-	]);
-
-	if (position) {
-		await context.db
-			.update(MintingHubV2PositionV2, { position: normalizeAddress(event.log.address) })
-			.set({ cooldown: BigInt(cooldown), denied: true, denyDate: event.block.timestamp });
-	}
+	await updatePosition(context, event, event.log.address, { cooldown: BigInt(cooldown), denied: true, denyDate: event.block.timestamp });
 });
 
 ponder.on('PositionV2:OwnershipTransferred', async ({ event, context }) => {
-	const [status, position] = await Promise.all([
-		context.db
-			.insert(MintingHubV2Status)
-			.values({
-				position: normalizeAddress(event.log.address),
-				ownerTransfersCounter: 1n,
-				mintingUpdatesCounter: 0n,
-				challengeStartedCounter: 0n,
-				challengeAvertedBidsCounter: 0n,
-				challengeSucceededBidsCounter: 0n,
-			})
-			.onConflictDoUpdate((current) => ({
-				ownerTransfersCounter: current.ownerTransfersCounter + 1n,
-			})),
-		context.db.find(MintingHubV2PositionV2, { position: normalizeAddress(event.log.address) }),
-	]);
+	const count = await countPosition(context, event.log.address, 'ownerTransfers');
 
 	await context.db
-		.insert(MintingHubV2OwnerTransfersV2)
+		.insert(PositionOwnerTransfer)
 		.values({
-			version: 2,
+			chainId: context.chain.id,
 			position: normalizeAddress(event.log.address),
-			count: status.ownerTransfersCounter,
+			count,
+			version: 2,
 			created: event.block.timestamp,
 			previousOwner: normalizeAddress(event.args.previousOwner),
 			newOwner: normalizeAddress(event.args.newOwner),
@@ -233,9 +140,5 @@ ponder.on('PositionV2:OwnershipTransferred', async ({ event, context }) => {
 		})
 		.onConflictDoNothing();
 
-	if (position) {
-		await context.db
-			.update(MintingHubV2PositionV2, { position: normalizeAddress(event.log.address) })
-			.set({ owner: normalizeAddress(event.args.newOwner) });
-	}
+	await updatePosition(context, event, event.log.address, { owner: normalizeAddress(event.args.newOwner) });
 });

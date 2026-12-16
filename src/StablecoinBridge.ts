@@ -3,6 +3,7 @@ import { type Context, ponder } from 'ponder:registry';
 import { Address } from 'viem';
 import { indexStablecoinBridge } from './lib/StablecoinBridge';
 import { normalizeAddress } from './utils/format';
+import { touch } from './lib/SyncState';
 
 // ### V1: no events, derived from the source stablecoin's transfers into and out of the bridge ###
 // A plain transfer to the bridge is indistinguishable from a mint, so history and volumes are approximate.
@@ -11,6 +12,8 @@ import { normalizeAddress } from './utils/format';
 // Zero value transfers are skipped, anyone can emit them.
 
 ponder.on('StablecoinBridgeV1In:Transfer', async ({ event, context }) => {
+	await touch(context, event, 'bridges');
+
 	const { from, to, value } = event.args;
 	// `burnAndSend(bridge, ...)` transfers from the bridge to itself and is a burn, handled below
 	if (value === 0n || normalizeAddress(from) === normalizeAddress(to)) return;
@@ -26,6 +29,8 @@ ponder.on('StablecoinBridgeV1In:Transfer', async ({ event, context }) => {
 });
 
 ponder.on('StablecoinBridgeV1Out:Transfer', async ({ event, context }) => {
+	await touch(context, event, 'bridges');
+
 	const { from, to, value } = event.args;
 	if (value === 0n) return;
 
@@ -49,6 +54,8 @@ const readDecimalMultiplier = (context: Context, bridge: Address) =>
 	context.client.readContract({ address: bridge, abi: StablecoinBridgeV2ABI, functionName: 'decimalMultiplier', cache: 'immutable' });
 
 ponder.on('StablecoinBridgeV2:Mint', async ({ event, context }) => {
+	await touch(context, event, 'bridges');
+
 	const bridge = event.log.address;
 	await indexStablecoinBridge(context, event, {
 		bridge,
@@ -61,6 +68,8 @@ ponder.on('StablecoinBridgeV2:Mint', async ({ event, context }) => {
 });
 
 ponder.on('StablecoinBridgeV2:Burn', async ({ event, context }) => {
+	await touch(context, event, 'bridges');
+
 	const bridge = event.log.address;
 	await indexStablecoinBridge(context, event, {
 		bridge,
@@ -73,6 +82,8 @@ ponder.on('StablecoinBridgeV2:Burn', async ({ event, context }) => {
 });
 
 ponder.on('StablecoinBridgeV2:Credit', async ({ event, context }) => {
+	await touch(context, event, 'bridges');
+
 	const bridge = event.log.address;
 	await indexStablecoinBridge(context, event, {
 		bridge,
@@ -85,6 +96,8 @@ ponder.on('StablecoinBridgeV2:Credit', async ({ event, context }) => {
 });
 
 ponder.on('StablecoinBridgeV2:Payout', async ({ event, context }) => {
+	await touch(context, event, 'bridges');
+
 	const bridge = event.log.address;
 	await indexStablecoinBridge(context, event, {
 		bridge,

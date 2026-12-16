@@ -1,12 +1,15 @@
-import { ADDRESS, OCR2AggregatorABI } from '@frankencoin/zchf';
+import { OCR2AggregatorABI } from '@frankencoin/zchf';
 import { ponder } from 'ponder:registry';
 import { PriceDiscovery } from 'ponder:schema';
 import { parseUnits } from 'viem';
-import { mainnet } from 'viem/chains';
 import { max, eq, and } from 'drizzle-orm';
 import { readWithFallback } from './utils/rpc';
+import { requireAddress } from './lib/Chain';
+import { touch } from './lib/SyncState';
 
 ponder.on('UniswapV3Pool:Swap', async ({ event, context }) => {
+	await touch(context, event, 'prices');
+
 	const calc = event.args.sqrtPriceX96 * event.args.sqrtPriceX96;
 	const calcDiv = calc / 2n ** 96n;
 	const calcMul = calcDiv * parseUnits('1', 18 * 2 - 6);
@@ -18,7 +21,7 @@ ponder.on('UniswapV3Pool:Swap', async ({ event, context }) => {
 		() =>
 			context.client.readContract({
 				abi: OCR2AggregatorABI,
-				address: ADDRESS[mainnet.id].chainlinkOCR2Aggregator,
+				address: requireAddress(context.chain.id, 'chainlinkOCR2Aggregator'),
 				functionName: 'latestAnswer',
 			}),
 		0n,
@@ -44,6 +47,7 @@ ponder.on('UniswapV3Pool:Swap', async ({ event, context }) => {
 	await context.db
 		.insert(PriceDiscovery)
 		.values({
+			chainId: context.chain.id,
 			sender: event.args.sender,
 			txHash: event.transaction.hash,
 			source: 'UniswapV3Pool:Swap',

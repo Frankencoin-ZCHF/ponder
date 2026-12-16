@@ -1,5 +1,5 @@
 import { Event, type Context } from 'ponder:registry';
-import { ERC20Burn, ERC20Status, ERC20Mint, ERC20BalanceMapping, ERC20TotalSupply } from 'ponder:schema';
+import { ERC20Status, ERC20BalanceMapping, TokenSupplyDaily } from 'ponder:schema';
 import { zeroAddress } from 'viem';
 import { normalizeAddress, timestampStartOfDay } from '../utils/format';
 
@@ -17,7 +17,7 @@ export async function indexERC20MintBurn(event: Event<'ERC20:Transfer'>, context
 	// ### minting tokens ###
 	if (from == zeroAddress) {
 		// update status
-		const status = await context.db
+		await context.db
 			.insert(ERC20Status)
 			.values({
 				chainId,
@@ -33,35 +33,15 @@ export async function indexERC20MintBurn(event: Event<'ERC20:Transfer'>, context
 				mint: current.mint + 1n,
 			}));
 
-		// flat indexing
-		await context.db.insert(ERC20Mint).values({
-			chainId,
-			txHash: event.transaction.hash,
-			token,
-			created: updated,
-			blockheight: event.block.number,
-			count: status.mint,
-			to,
-			amount: value,
-		});
-
 		// update status
 		const responseStatus = await context.db.update(ERC20Status, { chainId, token }).set((current) => ({
 			supply: current.supply + value,
 		}));
 
-		// flat total supply
 		await context.db
-			.insert(ERC20TotalSupply)
-			.values({
-				chainId,
-				token,
-				created: BigInt(date),
-				supply: responseStatus.supply,
-			})
-			.onConflictDoUpdate((current) => ({
-				supply: responseStatus.supply,
-			}));
+			.insert(TokenSupplyDaily)
+			.values({ chainId, token, day: BigInt(date), supply: responseStatus.supply, minted: value, burned: 0n })
+			.onConflictDoUpdate((current) => ({ supply: responseStatus.supply, minted: current.minted + value }));
 
 		// balance updating
 		await context.db
@@ -83,7 +63,7 @@ export async function indexERC20MintBurn(event: Event<'ERC20:Transfer'>, context
 	// ### burning tokens ###
 	if (event.args.to === zeroAddress) {
 		// update counter
-		const counter = await context.db
+		await context.db
 			.insert(ERC20Status)
 			.values({
 				chainId,
@@ -99,35 +79,15 @@ export async function indexERC20MintBurn(event: Event<'ERC20:Transfer'>, context
 				burn: current.burn + 1n,
 			}));
 
-		// flat indexing
-		await context.db.insert(ERC20Burn).values({
-			chainId,
-			txHash: event.transaction.hash,
-			token,
-			created: updated,
-			blockheight: event.block.number,
-			count: counter.burn,
-			from,
-			amount: value,
-		});
-
 		// update status
 		const responseStatus = await context.db.update(ERC20Status, { chainId, token }).set((current) => ({
 			supply: current.supply - value,
 		}));
 
-		// flat total supply
 		await context.db
-			.insert(ERC20TotalSupply)
-			.values({
-				chainId,
-				token,
-				created: BigInt(date),
-				supply: responseStatus.supply,
-			})
-			.onConflictDoUpdate((current) => ({
-				supply: responseStatus.supply,
-			}));
+			.insert(TokenSupplyDaily)
+			.values({ chainId, token, day: BigInt(date), supply: responseStatus.supply, burned: value, minted: 0n })
+			.onConflictDoUpdate((current) => ({ supply: responseStatus.supply, burned: current.burned + value }));
 
 		// mint burn mapper updating
 		await context.db

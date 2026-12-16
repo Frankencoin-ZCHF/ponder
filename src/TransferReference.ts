@@ -4,6 +4,7 @@ import { Address, Hash, Hex, zeroAddress } from 'viem';
 import { normalizeAddress } from './utils/format';
 import { getCCIPV2Recipient } from './lib/CCIPV2Recipient';
 import { getCCIPV16Recipient } from './lib/CCIPV16Recipient';
+import { touch } from './lib/SyncState';
 
 /*
 Events
@@ -21,9 +22,12 @@ event Transfer(address indexed from, uint64 toChain, bytes indexed to, uint256 v
 */
 
 ponder.on('TransferReference:CrossTransfer', async ({ event, context }) => {
+	await touch(context, event, 'transfers');
+
 	const counter = await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'TransferReference:Counter',
 			value: '',
 			amount: 1n,
@@ -52,9 +56,12 @@ ponder.on('TransferReference:CrossTransfer', async ({ event, context }) => {
 ponder.on(
 	'TransferReference:Transfer(address indexed from, address indexed to, uint256 amount, string ref)',
 	async ({ event, context }) => {
+	await touch(context, event, 'transfers');
+
 		const counter = await context.db
 			.insert(CommonEcosystem)
 			.values({
+				chainId: context.chain.id,
 				id: 'TransferReference:Counter',
 				value: '',
 				amount: 1n,
@@ -82,9 +89,12 @@ ponder.on(
 ponder.on(
 	'TransferReference:Transfer(address indexed from, uint64 toChain, bytes indexed to, uint256 value)',
 	async ({ event, context }) => {
+	await touch(context, event, 'transfers');
+
 		const counter = await context.db
 			.insert(CommonEcosystem)
 			.values({
+				chainId: context.chain.id,
 				id: 'TransferReference:Counter',
 				value: '',
 				amount: 1n,

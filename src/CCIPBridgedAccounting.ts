@@ -2,6 +2,7 @@ import { ponder } from 'ponder:registry';
 import { CommonEcosystem, FrankencoinProfitLoss, BridgedAccountingReceivedSettlement } from 'ponder:schema';
 import { updateTransactionLog } from './lib/TransactionLog';
 import { normalizeAddress } from './utils/format';
+import { touch } from './lib/SyncState';
 
 /*
 Events to correct accounting. P/L events emitted on sidechain and on sync, needs to be deducted once
@@ -17,12 +18,15 @@ FrankencoinProfitLoss row records a per-event delta of 0 (perFPS is a delta on e
 */
 
 ponder.on('CCIPBridgedAccounting:ReceivedProfits', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const minter = normalizeAddress(event.log.address); // CCIPBridgedAccounting
 
 	// upsert ProfitLossCounter
 	const counter = await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Equity:ProfitLossCounter',
 			value: '',
 			amount: 1n,
@@ -35,6 +39,7 @@ ponder.on('CCIPBridgedAccounting:ReceivedProfits', async ({ event, context }) =>
 	await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Equity:ReceivedProfitsCounter',
 			value: '',
 			amount: 1n,
@@ -44,14 +49,16 @@ ponder.on('CCIPBridgedAccounting:ReceivedProfits', async ({ event, context }) =>
 		}));
 
 	// upsert Profits
-	const profits = await context.db.update(CommonEcosystem, { id: 'Equity:Profits' }).set((current) => ({
-		amount: current.amount - event.args.amount, // deduct
-	}));
+	const profits = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:Profits', value: '', amount: -event.args.amount })
+		.onConflictDoUpdate((current) => ({ amount: current.amount - event.args.amount }));
 
 	// upsert Losses
-	const losses = await context.db.update(CommonEcosystem, { id: 'Equity:Losses' }).set((current) => ({
-		amount: current.amount + 0n, // neutral
-	}));
+	const losses = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:Losses', value: '', amount: 0n })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + 0n }));
 
 	// EarningsPerFPS: neutral, already accounted for by the mainnet Profit event (see note above)
 
@@ -82,6 +89,8 @@ ponder.on('CCIPBridgedAccounting:ReceivedProfits', async ({ event, context }) =>
 });
 
 ponder.on('CCIPBridgedAccounting:ReceivedLosses', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const amount = event.args.losses;
 	const minter = normalizeAddress(event.log.address); // CCIPBridgedAccounting
 
@@ -89,6 +98,7 @@ ponder.on('CCIPBridgedAccounting:ReceivedLosses', async ({ event, context }) => 
 	const counter = await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Equity:ProfitLossCounter',
 			value: '',
 			amount: 1n,
@@ -101,6 +111,7 @@ ponder.on('CCIPBridgedAccounting:ReceivedLosses', async ({ event, context }) => 
 	await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Equity:ReceivedLossesCounter',
 			value: '',
 			amount: 1n,
@@ -110,14 +121,16 @@ ponder.on('CCIPBridgedAccounting:ReceivedLosses', async ({ event, context }) => 
 		}));
 
 	// upsert Profits
-	const profits = await context.db.update(CommonEcosystem, { id: 'Equity:Profits' }).set((current) => ({
-		amount: current.amount + 0n, // neutral
-	}));
+	const profits = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:Profits', value: '', amount: 0n })
+		.onConflictDoUpdate((current) => ({ amount: current.amount + 0n }));
 
 	// upsert Losses
-	const losses = await context.db.update(CommonEcosystem, { id: 'Equity:Losses' }).set((current) => ({
-		amount: current.amount - amount, // deduct
-	}));
+	const losses = await context.db
+		.insert(CommonEcosystem)
+		.values({ chainId: context.chain.id, id: 'Equity:Losses', value: '', amount: -amount })
+		.onConflictDoUpdate((current) => ({ amount: current.amount - amount }));
 
 	// EarningsPerFPS: neutral, already accounted for by the mainnet Loss event (see note above)
 
@@ -148,6 +161,8 @@ ponder.on('CCIPBridgedAccounting:ReceivedLosses', async ({ event, context }) => 
 });
 
 ponder.on('CCIPBridgedAccounting:ReceivedSettlement', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const { chain, sender, losses, profits } = event.args;
 	const created = event.block.timestamp;
 
@@ -155,6 +170,7 @@ ponder.on('CCIPBridgedAccounting:ReceivedSettlement', async ({ event, context })
 	const counter = await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Equity:ReceivedSettlementCounter',
 			value: '',
 			amount: 1n,
@@ -167,6 +183,7 @@ ponder.on('CCIPBridgedAccounting:ReceivedSettlement', async ({ event, context })
 	await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Equity:ReceivedProfits',
 			value: '',
 			amount: profits,
@@ -179,6 +196,7 @@ ponder.on('CCIPBridgedAccounting:ReceivedSettlement', async ({ event, context })
 	await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Equity:ReceivedLosses',
 			value: '',
 			amount: losses,
@@ -189,6 +207,7 @@ ponder.on('CCIPBridgedAccounting:ReceivedSettlement', async ({ event, context })
 
 	// flat indexing earnings
 	await context.db.insert(BridgedAccountingReceivedSettlement).values({
+		chainId: context.chain.id,
 		chain,
 		sender,
 		created,

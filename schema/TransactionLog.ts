@@ -35,6 +35,7 @@ export const AnalyticTransactionLog = onchainTable(
 export const AnalyticDailyLog = onchainTable(
 	'AnalyticDailyLog',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		date: t.text().notNull(),
 		timestamp: t.bigint().notNull(),
 		txHash: t.hex().notNull(),
@@ -53,7 +54,7 @@ export const AnalyticDailyLog = onchainTable(
 	}),
 	(table) => ({
 		pk: primaryKey({
-			columns: [table.date],
+			columns: [table.chainId, table.date],
 		}),
 	})
 );

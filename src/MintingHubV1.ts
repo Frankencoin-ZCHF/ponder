@@ -1,16 +1,13 @@
 import { ERC20ABI, MintingHubV1ABI, PositionV1ABI } from '@frankencoin/zchf';
 import { ponder } from 'ponder:registry';
-import {
-	CommonEcosystem,
-	MintingHubV1ChallengeBidV1,
-	MintingHubV1ChallengeV1,
-	MintingHubV1PositionV1,
-	MintingHubV1Status,
-} from 'ponder:schema';
-import { normalizeAddress, sanitizeDecimals, sanitizeText } from './utils/format';
-import { readWithFallback } from './utils/rpc';
+import { CommonEcosystem } from 'ponder:schema';
 import { getAbiItem, maxUint256, toEventSelector } from 'viem';
+import { findChallenge, recordBid, startChallenge } from './lib/Challenges';
 import { indexMintingRevenue } from './lib/MintingRevenue';
+import { insertPosition, updatePosition } from './lib/Positions';
+import { ensureToken } from './lib/Token';
+import { normalizeAddress } from './utils/format';
+import { readWithFallback } from './utils/rpc';
 
 const SUCCEEDED_TOPIC_V1 = toEventSelector(getAbiItem({ abi: MintingHubV1ABI, name: 'ChallengeSucceeded' }));
 
@@ -34,7 +31,6 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 
 	const isOriginal: boolean = !event.transaction.input.includes('0x5cb47919');
 	const isClone: boolean = !isOriginal;
-	const closed: boolean = false;
 
 	const original: `0x${string}` = isOriginal ? position : (`0x${event.transaction.input.slice(34, 74)}` as `0x${string}`);
 
@@ -47,12 +43,6 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 		start,
 		expiration,
 		challengePeriod,
-		zchfName,
-		zchfSymbol,
-		zchfDecimals,
-		collateralName,
-		collateralSymbol,
-		collateralDecimals,
 		collateralBalance,
 		// @dev: Keep in mind for developer, "limitForClones" is "limit" from SC
 		limitForClones,
@@ -67,20 +57,6 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'start' }),
 		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'expiration' }),
 		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'challengePeriod' }),
-		client.readContract({ abi: ERC20ABI, address: zchf, functionName: 'name' }),
-		client.readContract({ abi: ERC20ABI, address: zchf, functionName: 'symbol' }),
-		client.readContract({ abi: ERC20ABI, address: zchf, functionName: 'decimals' }),
-		// Collateral is an arbitrary, untrusted ERC20. A permanent failure (revert, non-contract,
-		// undecodable return) falls back; a transient RPC failure propagates. See utils/rpc.ts.
-		readWithFallback(() => client.readContract({ abi: ERC20ABI, address: collateral, functionName: 'name' }), 'Unreadable', 'collateral.name').then(
-			(v) => sanitizeText(v)
-		),
-		readWithFallback(() => client.readContract({ abi: ERC20ABI, address: collateral, functionName: 'symbol' }), '???', 'collateral.symbol').then(
-			(v) => sanitizeText(v)
-		),
-		readWithFallback(() => client.readContract({ abi: ERC20ABI, address: collateral, functionName: 'decimals' }), 18, 'collateral.decimals').then(
-			(v) => sanitizeDecimals(v)
-		),
 		readWithFallback(
 			() => client.readContract({ abi: ERC20ABI, address: collateral, functionName: 'balanceOf', args: [position] }),
 			0n,
@@ -92,11 +68,8 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'cooldown' }),
 	]);
 
-	// ------------------------------------------------------------------
-	// CALC VALUES
-	// const priceAdjusted = price / BigInt(10 ** (36 - collateralDecimals));
-	const limitForPosition = (collateralBalance * price) / BigInt(10 ** zchfDecimals);
-	const availableForPosition = limitForPosition - minted;
+	await ensureToken(context, collateral);
+
 	// V1 deny() sets cooldown = type(uint256).max
 	const denied = cooldown === maxUint256;
 
@@ -110,7 +83,7 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 			client.readContract({ abi: PositionV1ABI, address: original, functionName: 'limitForClones' }),
 		]);
 
-		await context.db.update(MintingHubV1PositionV1, { position: normalizeAddress(original) }).set({
+		await updatePosition(context, event, original, {
 			limitForClones: originalLimitForClones,
 			availableForClones: originalAvailableForClones,
 		});
@@ -119,44 +92,32 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 	// ------------------------------------------------------------------
 	// ------------------------------------------------------------------
 	// ------------------------------------------------------------------
-	// Create position entry for DB
-	await context.db.insert(MintingHubV1PositionV1).values({
+	await insertPosition(context, event, {
+		chainId: context.chain.id,
 		position: normalizeAddress(position),
-		owner,
-		zchf,
-		collateral,
-		price,
-
+		version: 1,
+		owner: normalizeAddress(owner),
+		collateral: normalizeAddress(collateral),
+		original: normalizeAddress(original),
+		parent: normalizeAddress(original),
+		annualInterestPPM,
+		availableForClones,
 		created,
 		isOriginal,
-		isClone,
+		minimumCollateral,
+		reserveContribution,
+		start: BigInt(start),
+		expiration: BigInt(expiration),
+		challengePeriod: BigInt(challengePeriod),
+		price,
+		collateralBalance,
+		minted,
+		limitForClones,
+		cooldown: BigInt(cooldown),
+		closed: false,
 		denied,
 		denyDate: 0n,
-		closed,
-		original,
-
-		minimumCollateral,
-		annualInterestPPM,
-		reserveContribution,
-		start,
-		cooldown,
-		expiration,
-		challengePeriod,
-
-		zchfName,
-		zchfSymbol,
-		zchfDecimals,
-
-		collateralName,
-		collateralSymbol,
-		collateralDecimals,
-		collateralBalance,
-
-		limitForPosition,
-		limitForClones,
-		availableForPosition,
-		availableForClones,
-		minted,
+		updated: created,
 	});
 
 	// ------------------------------------------------------------------
@@ -165,6 +126,7 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 	await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'MintingHubV1:TotalPositions',
 			value: '',
 			amount: 1n,
@@ -172,253 +134,86 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 		.onConflictDoUpdate((current) => ({
 			amount: current.amount + 1n,
 		}));
-
-	await context.db
-		.insert(MintingHubV1Status)
-		.values({
-			position: normalizeAddress(event.args.position),
-			ownerTransfersCounter: 0n,
-			mintingUpdatesCounter: 0n,
-			challengeStartedCounter: 0n,
-			challengeAvertedBidsCounter: 0n,
-			challengeSucceededBidsCounter: 0n,
-		})
-		.onConflictDoNothing();
 });
 
-/**
-struct ChallengeV1 {
-	address challenger; // the address from which the challenge was initiated
-	uint64 start; // the start of the challenge
-	IPosition position; // the position that was challenged
-	uint256 size; // how much collateral the challenger provided
-}
-**/
-// event ChallengeStarted(address indexed challenger, address indexed position, uint256 size, uint256 number);
-// emit ChallengeStarted(msg.sender, address(position), _collateralAmount, pos);
 ponder.on('MintingHubV1:ChallengeStarted', async ({ event, context }) => {
 	const { client } = context;
 	const { MintingHubV1 } = context.contracts;
+	const position = event.args.position;
 
 	const [challenges, period, liqPrice] = await Promise.all([
-		client.readContract({
-			abi: MintingHubV1.abi,
-			address: MintingHubV1.address,
-			functionName: 'challenges',
-			args: [event.args.number],
-		}),
-		client.readContract({ abi: PositionV1ABI, address: event.args.position, functionName: 'challengePeriod' }),
-		client.readContract({ abi: PositionV1ABI, address: event.args.position, functionName: 'price' }),
+		client.readContract({ abi: MintingHubV1.abi, address: event.log.address, functionName: 'challenges', args: [event.args.number] }),
+		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'challengePeriod' }),
+		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'price' }),
 	]);
 
-	await context.db.insert(MintingHubV1ChallengeV1).values({
-		position: normalizeAddress(event.args.position),
+	await startChallenge(context, event, {
+		version: 1,
+		position,
 		number: event.args.number,
-		txHash: event.transaction.hash,
-
 		challenger: event.args.challenger,
-		start: challenges[1],
-		created: event.block.timestamp,
-		duration: period,
+		start: BigInt(challenges[1]),
+		duration: BigInt(period),
 		size: event.args.size,
 		liqPrice,
-
-		bids: 0n,
-		filledSize: 0n,
-		acquiredCollateral: 0n,
-		status: 'Active',
 	});
-
-	// ------------------------------------------------------------------
-	// COMMON
-	await context.db
-		.insert(CommonEcosystem)
-		.values({
-			id: 'MintingHubV1:TotalChallenges',
-			value: '',
-			amount: 1n,
-		})
-		.onConflictDoUpdate((current) => ({
-			amount: current.amount + 1n,
-		}));
-
-	await context.db
-		.insert(MintingHubV1Status)
-		.values({
-			position: normalizeAddress(event.args.position),
-			ownerTransfersCounter: 0n,
-			mintingUpdatesCounter: 0n,
-			challengeStartedCounter: 1n,
-			challengeAvertedBidsCounter: 0n,
-			challengeSucceededBidsCounter: 0n,
-		})
-		.onConflictDoUpdate((current) => ({
-			challengeStartedCounter: current.challengeStartedCounter + 1n,
-		}));
 });
 
 // event ChallengeAverted(address indexed position, uint256 number, uint256 size);
 ponder.on('MintingHubV1:ChallengeAverted', async ({ event, context }) => {
 	const { client } = context;
 	const { MintingHubV1 } = context.contracts;
+	const position = event.args.position;
 
 	const [challenges, cooldown, liqPrice, challenge] = await Promise.all([
-		client.readContract({
-			abi: MintingHubV1.abi,
-			address: MintingHubV1.address,
-			functionName: 'challenges',
-			args: [event.args.number],
-		}),
-		client.readContract({ abi: PositionV1ABI, address: event.args.position, functionName: 'cooldown' }),
-		client.readContract({ abi: PositionV1ABI, address: event.args.position, functionName: 'price' }),
-		context.db.find(MintingHubV1ChallengeV1, { position: normalizeAddress(event.args.position), number: event.args.number }),
+		client.readContract({ abi: MintingHubV1.abi, address: event.log.address, functionName: 'challenges', args: [event.args.number] }),
+		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'cooldown' }),
+		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'price' }),
+		findChallenge(context, position, event.args.number),
 	]);
 
-	if (!challenge) {
-		console.error('ChallengeV1 not found in ChallengeAverted event:', {
-			position: event.args.position,
-			number: event.args.number,
-			size: event.args.size,
-			txHash: event.transaction.hash,
-			blockNumber: event.block.number,
-		});
-		throw new Error('ChallengeV1 not found');
-	}
-
-	// Keep as bigint throughout calculations to preserve precision
-	const _amount = (liqPrice * event.args.size) / BigInt(10 ** 18);
-
-	// create ChallengeBidV1 entry
-	await context.db.insert(MintingHubV1ChallengeBidV1).values({
-		position: normalizeAddress(event.args.position),
-		number: event.args.number,
-		numberBid: challenge.bids,
-		txHash: event.transaction.hash,
-		bidder: event.transaction.from,
-		created: event.block.timestamp,
+	await recordBid(context, event, challenge, {
 		bidType: 'Averted',
-		bid: _amount,
+		bid: (liqPrice * event.args.size) / BigInt(10 ** 18),
 		price: liqPrice,
 		filledSize: event.args.size,
 		acquiredCollateral: 0n,
-		challengeSize: challenge.size,
+		isFinished: challenges[3] === 0n,
 	});
 
-	// update ChallengeV1 related changes
-	await context.db
-		.update(MintingHubV1ChallengeV1, { position: normalizeAddress(event.args.position), number: event.args.number })
-		.set((current) => ({
-			bids: current.bids + 1n,
-			filledSize: current.filledSize + event.args.size,
-			status: challenges[3] === 0n ? 'Success' : current.status,
-		}));
-
-	// update PositionV1 related changes
-	await context.db.update(MintingHubV1PositionV1, { position: normalizeAddress(event.args.position) }).set({ cooldown });
-
-	// ------------------------------------------------------------------
-	// COMMON
-	await context.db
-		.insert(CommonEcosystem)
-		.values({
-			id: 'MintingHubV1:TotalAvertedBids',
-			value: '',
-			amount: 1n,
-		})
-		.onConflictDoUpdate((current) => ({
-			amount: current.amount + 1n,
-		}));
-
-	await context.db.update(MintingHubV1Status, { position: normalizeAddress(event.args.position) }).set((current) => ({
-		challengeAvertedBidsCounter: current.challengeAvertedBidsCounter + 1n,
-	}));
+	await updatePosition(context, event, position, { cooldown: BigInt(cooldown) });
 });
 
 ponder.on('MintingHubV1:ChallengeSucceeded', async ({ event, context }) => {
 	const { client } = context;
 	const { MintingHubV1 } = context.contracts;
+	const position = event.args.position;
+	const { bid, challengeSize, acquiredCollateral } = event.args;
 
 	const [challenges, cooldown, challenge] = await Promise.all([
-		client.readContract({
-			abi: MintingHubV1.abi,
-			address: MintingHubV1.address,
-			functionName: 'challenges',
-			args: [event.args.number],
-		}),
-		client.readContract({ abi: PositionV1ABI, address: event.args.position, functionName: 'cooldown' }),
-		context.db.find(MintingHubV1ChallengeV1, { position: normalizeAddress(event.args.position), number: event.args.number }),
+		client.readContract({ abi: MintingHubV1.abi, address: event.log.address, functionName: 'challenges', args: [event.args.number] }),
+		client.readContract({ abi: PositionV1ABI, address: position, functionName: 'cooldown' }),
+		findChallenge(context, position, event.args.number),
 	]);
 
-	if (!challenge) {
-		console.error('ChallengeV1 not found in ChallengeSucceeded event:', {
-			position: event.args.position,
-			number: event.args.number,
-			bid: event.args.bid,
-			challengeSize: event.args.challengeSize,
-			acquiredCollateral: event.args.acquiredCollateral,
-			txHash: event.transaction.hash,
-			blockNumber: event.block.number,
-		});
-		throw new Error('ChallengeV1 not found');
-	}
-
-	// Keep as bigint throughout calculations to preserve precision
-	const _price = event.args.challengeSize > 0n ? (event.args.bid * BigInt(10 ** 18)) / event.args.challengeSize : 0n;
-
-	// create ChallengeBidV1 entry
-	await context.db.insert(MintingHubV1ChallengeBidV1).values({
-		position: normalizeAddress(event.args.position),
-		number: event.args.number,
-		numberBid: challenge.bids,
-		txHash: event.transaction.hash,
-		bidder: event.transaction.from,
-		created: event.block.timestamp,
+	await recordBid(context, event, challenge, {
 		bidType: 'Succeeded',
-		bid: event.args.bid,
-		price: _price,
-		filledSize: event.args.challengeSize,
-		acquiredCollateral: event.args.acquiredCollateral,
-		challengeSize: challenge.size,
+		bid,
+		price: challengeSize > 0n ? (bid * BigInt(10 ** 18)) / challengeSize : 0n,
+		filledSize: challengeSize,
+		acquiredCollateral,
+		isFinished: challenges[3] === 0n,
 	});
 
-	// update ChallengeV1 related changes
-	await context.db
-		.update(MintingHubV1ChallengeV1, { position: normalizeAddress(event.args.position), number: event.args.number })
-		.set((current) => ({
-			bids: current.bids + 1n,
-			acquiredCollateral: current.acquiredCollateral + event.args.acquiredCollateral,
-			filledSize: current.filledSize + event.args.challengeSize,
-			status: challenges[3] === 0n ? 'Success' : current.status,
-		}));
+	await updatePosition(context, event, position, { cooldown: BigInt(cooldown) });
 
-	// update PositionV1 related changes
-	await context.db.update(MintingHubV1PositionV1, { position: normalizeAddress(event.args.position) }).set({ cooldown });
-
-	// ------------------------------------------------------------------
-	// COMMON
-	await context.db
-		.insert(CommonEcosystem)
-		.values({
-			id: 'MintingHubV1:TotalSucceededBids',
-			value: '',
-			amount: 1n,
-		})
-		.onConflictDoUpdate((current) => ({
-			amount: current.amount + 1n,
-		}));
-
-	await context.db.update(MintingHubV1Status, { position: normalizeAddress(event.args.position) }).set((current) => ({
-		challengeSucceededBidsCounter: current.challengeSucceededBidsCounter + 1n,
-	}));
-
-	// ------------------------------------------------------------------
 	// REVENUE (daily): excess profit, released reserve and covered loss from the tx logs
 	await indexMintingRevenue({
 		context,
 		hub: 'V1',
 		kind: 'Challenge',
-		hubAddress: MintingHubV1.address,
-		reporter: MintingHubV1.address,
+		hubAddress: event.log.address,
+		reporter: event.log.address,
 		boundaryTopics: [SUCCEEDED_TOPIC_V1],
 		txHash: event.transaction.hash,
 		logIndex: event.log.logIndex,

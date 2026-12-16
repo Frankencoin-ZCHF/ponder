@@ -1,9 +1,8 @@
-import { gte, inArray } from 'ponder';
+import { and, eq, gte, inArray } from 'ponder';
 import { type Context } from 'ponder:registry';
 import { AnalyticTransactionLog, AnalyticDailyLog, CommonEcosystem } from 'ponder:schema';
 import { EquityABI, FrankencoinABI } from '@frankencoin/zchf';
-import { addr } from '../../ponder.config';
-import { mainnet } from 'viem/chains';
+import { hasEquity, requireAddress } from './Chain';
 
 // Time constants for efficient date calculations using BigInt arithmetic
 const ONE_DAY_SECONDS = 86400n;
@@ -35,9 +34,10 @@ export async function updateTransactionLog({
 	txHash,
 }: updateTransactionLogProps) {
 	if (process.env.ENABLE_TRANSACTION_LOG !== 'true') return;
-	if (chainId != mainnet.id) return;
+	if (!hasEquity(chainId)) return;
 
-	const mainnetAddress = addr[mainnet.id];
+	const frankencoin = requireAddress(chainId, 'frankencoin');
+	const equity = requireAddress(chainId, 'equity');
 
 	// Batch query for ecosystem data (single query instead of 8 sequential queries)
 	const ecosystemIds = [
@@ -51,8 +51,9 @@ export async function updateTransactionLog({
 
 	const ecosystemRecords = await db.sql.select().from(CommonEcosystem).where(inArray(CommonEcosystem.id, ecosystemIds));
 
-	// Create lookup map for O(1) access
-	const ecosystemData = new Map(ecosystemRecords.map((r) => [r.id, r.amount]));
+	// Sum over chains: every chain keeps its own rows
+	const ecosystemData = new Map<string, bigint>();
+	for (const r of ecosystemRecords) ecosystemData.set(r.id, (ecosystemData.get(r.id) ?? 0n) + r.amount);
 
 	// Extract values with defaults
 	const totalInflow = ecosystemData.get('Equity:Profits') ?? 0n;
@@ -66,9 +67,9 @@ export async function updateTransactionLog({
 
 	// Fetch all on-chain reads and db lookups in parallel
 	const [totalEquity, fpsTotalSupply, fpsPrice] = await Promise.all([
-		client.readContract({ abi: FrankencoinABI, address: mainnetAddress.frankencoin, functionName: 'equity' }),
-		client.readContract({ abi: EquityABI, address: mainnetAddress.equity, functionName: 'totalSupply' }),
-		client.readContract({ abi: EquityABI, address: mainnetAddress.equity, functionName: 'price' }),
+		client.readContract({ abi: FrankencoinABI, address: frankencoin, functionName: 'equity' }),
+		client.readContract({ abi: EquityABI, address: equity, functionName: 'totalSupply' }),
+		client.readContract({ abi: EquityABI, address: equity, functionName: 'price' }),
 	]);
 
 	// calc realized earnings, rolling latest 365days
@@ -79,7 +80,7 @@ export async function updateTransactionLog({
 	const last356dayEntry = await db.sql
 		.select()
 		.from(AnalyticDailyLog)
-		.where(gte(AnalyticDailyLog.timestamp, last365dayTimestamp))
+		.where(and(eq(AnalyticDailyLog.chainId, chainId), gte(AnalyticDailyLog.timestamp, last365dayTimestamp)))
 		.orderBy(AnalyticDailyLog.timestamp)
 		.limit(1);
 
@@ -94,6 +95,7 @@ export async function updateTransactionLog({
 	const counter = await db
 		.insert(CommonEcosystem)
 		.values({
+			chainId,
 			id: 'Analytics:TransactionLogCounter',
 			value: '',
 			amount: 1n,
@@ -129,6 +131,7 @@ export async function updateTransactionLog({
 	const dateString = new Date(Number(timestampDay) * 1000).toISOString().split('T')[0]!;
 
 	const dailyLogData = {
+		chainId,
 		date: dateString,
 		timestamp: timestampDay,
 		txHash: txHash as `0x${string}`,

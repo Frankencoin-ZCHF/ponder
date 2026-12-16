@@ -1,4 +1,4 @@
-import { onchainTable, primaryKey } from 'ponder';
+import { index, onchainTable, primaryKey } from 'ponder';
 
 // status
 
@@ -18,54 +18,20 @@ export const ERC20Status = onchainTable(
 	})
 );
 
-// mint and burn indexing
+// supply history: one row per day with a mint or burn, per chain and token
 
-export const ERC20Mint = onchainTable(
-	'ERC20Mint',
-	(t) => ({
-		chainId: t.integer().notNull(),
-		txHash: t.hex(),
-		token: t.hex().notNull(),
-		created: t.bigint().notNull(),
-		blockheight: t.bigint().notNull(),
-		count: t.bigint().notNull(),
-		to: t.hex().notNull(),
-		amount: t.bigint().notNull(),
-	}),
-	(table) => ({
-		pk: primaryKey({ columns: [table.chainId, table.token, table.to, table.count] }),
-	})
-);
-
-export const ERC20Burn = onchainTable(
-	'ERC20Burn',
-	(t) => ({
-		chainId: t.integer().notNull(),
-		txHash: t.hex(),
-		token: t.hex().notNull(),
-		created: t.bigint().notNull(),
-		blockheight: t.bigint().notNull(),
-		count: t.bigint().notNull(),
-		from: t.hex().notNull(),
-		amount: t.bigint().notNull(),
-	}),
-	(table) => ({
-		pk: primaryKey({ columns: [table.chainId, table.token, table.from, table.count] }),
-	})
-);
-
-// total supply indexing (time based)
-
-export const ERC20TotalSupply = onchainTable(
-	'ERC20TotalSupply',
+export const TokenSupplyDaily = onchainTable(
+	'TokenSupplyDaily',
 	(t) => ({
 		chainId: t.integer().notNull(),
 		token: t.hex().notNull(),
-		created: t.bigint().notNull(),
-		supply: t.bigint().notNull(),
+		day: t.bigint().notNull(), // unix timestamp of 00:00 UTC
+		supply: t.bigint().notNull(), // at the end of the day
+		minted: t.bigint().notNull(), // during the day
+		burned: t.bigint().notNull(), // during the day
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.chainId, table.token, table.created] }),
+		pk: primaryKey({ columns: [table.chainId, table.token, table.day] }),
 	})
 );
 
@@ -88,6 +54,8 @@ export const ERC20Balance = onchainTable(
 	}),
 	(table) => ({
 		pk: primaryKey({ columns: [table.chainId, table.token, table.count] }),
+		from: index().on(table.chainId, table.token, table.from),
+		to: index().on(table.chainId, table.token, table.to),
 	})
 );
 

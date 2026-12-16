@@ -1,54 +1,23 @@
 import { onchainTable, primaryKey } from 'ponder';
 
-export const PositionAggregatesV1 = onchainTable(
-  'PositionAggregatesV1',
-  (t) => ({
-    chainId: t.integer().notNull(),
-    totalMinted: t.bigint().notNull(),
-    annualInterests: t.bigint().notNull(),
-    updated: t.bigint().notNull(),
-  }),
-  (table) => ({
-    pk: primaryKey({ columns: [table.chainId] }),
-  })
-);
+// Totals over open positions (not closed, not denied, minted > 0), maintained incrementally.
+// annualInterests = (weightedPPM + baseRatePPM * totalMinted) / 1e6
 
-export const PositionAggregatesV2 = onchainTable(
-  'PositionAggregatesV2',
-  (t) => ({
-    chainId: t.integer().notNull(),
-    totalMinted: t.bigint().notNull(),
-    annualInterests: t.bigint().notNull(),
-    updated: t.bigint().notNull(),
-  }),
-  (table) => ({
-    pk: primaryKey({ columns: [table.chainId] }),
-  })
-);
+const columns = (t: any) => ({
+	chainId: t.integer().notNull(),
+	version: t.integer().notNull(),
+	updated: t.bigint().notNull(),
+	totalMinted: t.bigint().notNull(),
+	weightedPPM: t.bigint().notNull(), // sum of minted * position rate (V1: annual, V2: risk premium)
+	baseRatePPM: t.integer().notNull(), // V2 lead rate, 0 for V1
+	annualInterests: t.bigint().notNull(),
+});
 
-// Flat history — one row per block per chain, updated if multiple events hit the same block
-export const PositionAggregatesV1History = onchainTable(
-  'PositionAggregatesV1History',
-  (t) => ({
-    chainId: t.integer().notNull(),
-    updated: t.bigint().notNull(),
-    totalMinted: t.bigint().notNull(),
-    annualInterests: t.bigint().notNull(),
-  }),
-  (table) => ({
-    pk: primaryKey({ columns: [table.chainId, table.updated] }),
-  })
-);
+export const PositionAggregate = onchainTable('PositionAggregate', columns, (table: any) => ({
+	pk: primaryKey({ columns: [table.chainId, table.version] }),
+}));
 
-export const PositionAggregatesV2History = onchainTable(
-  'PositionAggregatesV2History',
-  (t) => ({
-    chainId: t.integer().notNull(),
-    updated: t.bigint().notNull(),
-    totalMinted: t.bigint().notNull(),
-    annualInterests: t.bigint().notNull(),
-  }),
-  (table) => ({
-    pk: primaryKey({ columns: [table.chainId, table.updated] }),
-  })
-);
+// one row per block with a change
+export const PositionAggregateHistory = onchainTable('PositionAggregateHistory', columns, (table: any) => ({
+	pk: primaryKey({ columns: [table.chainId, table.version, table.updated] }),
+}));
