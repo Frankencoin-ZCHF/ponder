@@ -182,14 +182,12 @@ Position migrations: collateral withdrawn from source + deposited to target, ZCH
 
 ---
 
-### Analytics (opt-in)
+### Analytics
 `AnalyticTransactionLog`, `AnalyticDailyLog`
-
-**Only written when `ENABLE_TRANSACTION_LOG=true`.**
 
 Full ecosystem snapshot on every tracked transaction (TransactionLog) and daily rollup (DailyLog). Metrics include: ZCHF supply, equity balance, savings balance, FPS supply and price, V1/V2 minted totals, both lead rates, projected and realized net earnings (365-day rolling window).
 
-Disabled by default because the computation is expensive (multiple on-chain reads + DB queries per event). Enable on deployments where dashboard analytics are needed.
+Always on. Written on the chain where Equity lives.
 
 ---
 
@@ -237,9 +235,6 @@ Writes per event:
 | `ALCHEMY_RPC_KEY` | — | Yes | Alchemy key (used for all chains) |
 | `DATABASE_URL` | — | No | Postgres URL; omit for SQLite |
 | `PORT` | `42069` | No | HTTP server port |
-| `MAX_REQUESTS_PER_SECOND` | `10` | No | Per-chain RPC rate limit |
-| `POLLING_INTERVAL_MS` | `30000` | No | Live block polling interval (ms) |
-| `ENABLE_TRANSACTION_LOG` | `false` | No | Write analytics tables (`AnalyticTransactionLog`, `AnalyticDailyLog`) |
 
 ---
 
@@ -266,6 +261,6 @@ L2 start blocks are in `ponder.config.ts` per chain (e.g. Optimism `UniswapAmpli
 - **Analytics are mainnet-only.** `updateTransactionLog` skips all L2 events by design.
 - **Savings balances exclude real-time accrual.** Calculate off-chain or call the contract.
 - **Position tables store current state.** Use `MintingUpdateV{n}` for historical snapshots. `PositionAggregatesV{n}History` gives aggregate history.
-- **`context.client` is chain-locked.** Use the exported `mainnetClient` from `ponder.config.ts` for cross-chain reads inside handlers.
+- **`context.client` is chain-locked** to the event's chain.
 - **`AmplifierPosition.liquidity` can undercount.** Liquidity donated by minting directly on the pool with a clone as recipient emits no event on the clone. Treat live `totalLiquidity()` as authoritative; the indexed value is a registry/fallback.
 - **Factory sync requires clean re-index** if the database was initialized before Ponder 0.17.0 (the factory same-batch child-address bug, since fixed upstream).

@@ -18,16 +18,13 @@ Create `.env.local` from `.env.example`:
 | `ALCHEMY_RPC_KEY`         | —       | **Required.** Alchemy API key for all RPC endpoints                       |
 | `DATABASE_URL`            | —       | Postgres URL. Omit to use SQLite                                          |
 | `PORT`                    | `42069` | Server port                                                               |
-| `MAX_REQUESTS_PER_SECOND` | `10`    | RPC rate limit                                                            |
-| `POLLING_INTERVAL_MS`     | `30000` | Block polling interval (ms)                                               |
-| `ENABLE_TRANSACTION_LOG`  | `false` | Set `true` to write `AnalyticTransactionLog` / `AnalyticDailyLog` entries |
 
 ## Commands
 
 ```bash
 yarn dev          # Development with live reload (disables UI)
 yarn dev:ui       # Development with Ponder UI
-yarn start        # Production
+yarn start        # Production, new schema run_<unix time>; resume with --schema <name>
 yarn codegen      # Regenerate types after schema/config changes
 yarn typecheck    # TypeScript check
 yarn lint         # ESLint
@@ -37,7 +34,7 @@ yarn lint         # ESLint
 
 ### Config (`ponder.config.ts`)
 
-Single config file. Chain settings (RPC, rate limit, polling, block ranges, start blocks) are in the exported `config` object. Contracts are defined in `createConfig({ contracts: ... })`.
+Single config file. Per-chain settings (RPC, rate limit, polling, block range) are fixed in the `chains` object, not in the environment. Contracts are built with the `at` / `many` / `sidechains` helpers from `@frankencoin/zchf` addresses and start blocks.
 
 - **Stablecoin swap bridges:** V2 is indexed from its events. V1 emits none, so it is derived from source stablecoin transfers (`StablecoinBridgeV1In` / `V1Out`). Ponder keeps only one `filter` per event and contract, so each direction needs its own entry. Retired bridges stay commented out.
 - **Start blocks are critical** — wrong start blocks cause full-chain scans. Check `ponder.config.ts` before adding contracts.
@@ -59,7 +56,6 @@ File names mirror schema files. Pattern:
 ponder.on('Contract:EventName', async ({ event, context }) => {
 	const { db, client, chain } = context;
 	// context.client is locked to the event's source chain
-	// For cross-chain reads, use the pre-configured mainnetClient from ponder.config.ts
 });
 ```
 
@@ -68,9 +64,7 @@ ponder.on('Contract:EventName', async ({ event, context }) => {
 **`TransactionLog.ts` — `updateTransactionLog()`**
 
 - Computes analytics snapshots: supply, equity, savings, lead rates, net earnings
-- **Gated by `ENABLE_TRANSACTION_LOG=true`** — returns immediately if not set
-- Also skips non-mainnet chains (mainnet only)
-- All call sites are active; the env guard is the single on/off switch
+- Always on, runs on the Equity chain only
 
 **`ERC20MintBurn.ts` — `indexERC20MintBurn()`**
 
@@ -93,7 +87,7 @@ ponder.on('Contract:EventName', async ({ event, context }) => {
 | `SyncState`                                            | Change marker per chain and domain, what consumers subscribe to                              |
 | `TokenSupplyDaily`                                     | Supply, minted and burned per day, chain and token                                           |
 | `ERC20Status` / `ERC20Balance` / `ERC20BalanceMapping` | Token counters, full transfer history, current balances                                      |
-| `AnalyticTransactionLog` / `AnalyticDailyLog`          | Analytics snapshots (only with `ENABLE_TRANSACTION_LOG=true`)                                |
+| `AnalyticTransactionLog` / `AnalyticDailyLog`          | Analytics snapshots                                                                             |
 | `StablecoinBridgeStatus` / `StablecoinBridgeHistory`   | Swap bridge state and per-log history, amounts in ZCHF units. V1 history is approximate      |
 | `CommonEcosystem`                                      | Key-value counters, one row per chain and key. Protocol totals are the sum over chains       |
 | `FCSWrapped`/`FCSDeposit`/etc.                         | FCS (ERC-4626 vault wrapping Equity 1:1) events                                              |

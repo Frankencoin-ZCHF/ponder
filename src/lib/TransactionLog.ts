@@ -33,7 +33,6 @@ export async function updateTransactionLog({
 	amount,
 	txHash,
 }: updateTransactionLogProps) {
-	if (process.env.ENABLE_TRANSACTION_LOG !== 'true') return;
 	if (!hasEquity(chainId)) return;
 
 	const frankencoin = requireAddress(chainId, 'frankencoin');
