@@ -1,5 +1,5 @@
 import { createConfig, factory, mergeAbis } from 'ponder';
-import { arbitrum, avalanche, base, gnosis, mainnet, optimism, polygon, sonic } from 'viem/chains';
+import { arbitrum, base, gnosis, mainnet, optimism, polygon } from 'viem/chains';
 import { erc20Abi } from 'viem';
 import {
 	BLOCKNUMBER,
@@ -40,15 +40,17 @@ const chain = <const Id extends number>(id: Id, alchemyNetwork: string, pollingI
 	ethGetLogsBlockRange,
 });
 
+// Avalanche and Sonic are retired (Frankencoin-ZCHF/Frankencoin#141) and stay commented out here and in `sidechains`.
+// To index them again, restore both entries and their `viem/chains` imports.
 const chains = {
 	[mainnet.name]: chain(mainnet.id, 'eth-mainnet', 30_000, 5000), // ~12s blocks
 	[polygon.name]: chain(polygon.id, 'polygon-mainnet', 30_000, 5000), // ~2s blocks
 	[arbitrum.name]: chain(arbitrum.id, 'arb-mainnet', 4_000, 10000), // ~250ms blocks
 	[optimism.name]: chain(optimism.id, 'opt-mainnet', 30_000, 5000), // ~2s blocks
 	[base.name]: chain(base.id, 'base-mainnet', 4_000, 10000), // ~250ms blocks
-	[avalanche.name]: chain(avalanche.id, 'avax-mainnet', 30_000, 5000), // ~2s blocks
 	[gnosis.name]: chain(gnosis.id, 'gnosis-mainnet', 30_000, 5000), // ~5s blocks
-	[sonic.name]: chain(sonic.id, 'sonic-mainnet', 10_000, 5000), // ~500ms blocks
+	// [avalanche.name]: chain(avalanche.id, 'avax-mainnet', 30_000, 5000), // ~2s blocks
+	// [sonic.name]: chain(sonic.id, 'sonic-mainnet', 10_000, 5000), // ~500ms blocks
 };
 
 // ### DEPLOYMENTS ###
@@ -77,9 +79,9 @@ const sidechains = <T>(entry: (chainId: number) => T) => ({
 	[arbitrum.name]: entry(arbitrum.id),
 	[optimism.name]: entry(optimism.id),
 	[base.name]: entry(base.id),
-	[avalanche.name]: entry(avalanche.id),
 	[gnosis.name]: entry(gnosis.id),
-	[sonic.name]: entry(sonic.id),
+	// [avalanche.name]: entry(avalanche.id),
+	// [sonic.name]: entry(sonic.id),
 });
 
 // Stablecoin swap bridges. V1 emits no events and is indexed through its source stablecoin's transfers.
