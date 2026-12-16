@@ -66,13 +66,15 @@ A slow poll of `/state` (about once a minute) remains as the fallback, and is th
 
 ## Analytics and reports (next)
 
-Today the daily log exists only when `ENABLE_TRANSACTION_LOG` is set, is written only on some events, and costs RPC reads per event.
+Today the daily log is written only on some events and costs RPC reads per event.
 
 Proposal: one always-on `EcosystemDaily (chainId, day)` table holding end-of-day equity, FPS supply and price, savings balance, minted per version, profit, loss and earnings per FPS. It replaces `AnalyticDailyLog` and `AnalyticTransactionLog`; Telegram equity alerts move to `EquityTrade`.
 
 **Balances and earnings are not reduced to days.** `ERC20Balance` keeps every transfer, and `FrankencoinProfitLoss` keeps every profit and loss with its per-FPS amount. A holder's earnings depend on the balance at the moment of each event, so a daily table would give wrong results when both happen on one day. The daily table only holds protocol values, such as the year-end price used to value a balance.
 
-Option for the FPS/FCS yearly report: at each FPS or FCS transfer, also store what the holder has earned so far (`earned += balance * (index - lastIndex)`, where `index` is the running earnings per FPS). A year's earnings then become the difference between two lookups, exact to the log order, instead of a walk over the whole history. It can then be served as `/report/:address`.
+**Earnings checkpoints (built).** At each FPS or FCS transfer the indexer stores what the holder has earned so far (`EarningsAccount`, `EarningsCheckpoint`, `EarningsIndex`), in exact log order. `/report/:address?token=fps1|fcs|combined` serves the yearly report from them.
+
+Checked on 2026-12-16 against an independent replay of the chain logs: all 989 holder accounts and all 4076 profit and loss events match exactly. For 12 sampled addresses, yearly earnings, balances and values equal the live API's, except for the one transaction so far with both a profit and an FPS transfer (`0x3be29ae3...`): the profit comes first in the log, so it belongs to the sender. The live API credits the receiver with 1.31 ZCHF.
 
 ## API (next)
 
