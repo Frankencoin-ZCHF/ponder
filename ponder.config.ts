@@ -87,8 +87,8 @@ const sidechains = <T>(entry: (chainId: number) => T) => ({
 // Stablecoin swap bridges. V1 emits no events and is indexed through its source stablecoin's transfers.
 // Retired bridges are expired and stay commented out here and in `contracts`.
 // Base "VCHF Bridge 2027" is a StablecoinBridgeD18: V1 style, no events.
-// TODO: use addr[base.id].stablecoinBridgeVCHF and addr[base.id].vchfToken once @frankencoin/zchf 0.3.32 is published
-// (pending in Frankencoin-ZCHF/FrankenCoin#136).
+// TODO: use addr[base.id].stablecoinBridgeVCHF and addr[base.id].vchfToken once @frankencoin/zchf 0.3.31 is published
+// (merged in Frankencoin-ZCHF/FrankenCoin#136, not on npm yet).
 const vchfBridgeBase = '0x543308f87694442e03e4C63b7A2F90e135d90998';
 const vchfTokenBase = '0x1fcA74D9ef54a6AC80ffE7D3b14e76c4330Fd5D8';
 
