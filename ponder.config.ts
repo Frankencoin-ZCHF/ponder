@@ -1,5 +1,5 @@
 import { createConfig, factory, mergeAbis } from 'ponder';
-import { arbitrum, base, gnosis, mainnet, optimism, polygon } from 'viem/chains';
+import { arbitrum, avalanche, base, gnosis, mainnet, optimism, polygon, sonic } from 'viem/chains';
 import { erc20Abi } from 'viem';
 import {
 	BLOCKNUMBER,
@@ -39,8 +39,6 @@ const chain = <const Id extends number>(id: Id, alchemyNetwork: string, pollingI
 	ethGetLogsBlockRange,
 });
 
-// Avalanche and Sonic are retired (Frankencoin-ZCHF/Frankencoin#141) and stay commented out here and in `sidechains`.
-// To index them again, restore both entries and their `viem/chains` imports.
 const chains = {
 	[mainnet.name]: chain(mainnet.id, 'eth-mainnet', 30_000, 5000), // ~12s blocks
 	[polygon.name]: chain(polygon.id, 'polygon-mainnet', 30_000, 5000), // ~2s blocks
@@ -48,8 +46,8 @@ const chains = {
 	[optimism.name]: chain(optimism.id, 'opt-mainnet', 30_000, 5000), // ~2s blocks
 	[base.name]: chain(base.id, 'base-mainnet', 4_000, 10000), // ~250ms blocks
 	[gnosis.name]: chain(gnosis.id, 'gnosis-mainnet', 30_000, 5000), // ~5s blocks
-	// [avalanche.name]: chain(avalanche.id, 'avax-mainnet', 30_000, 5000), // ~2s blocks
-	// [sonic.name]: chain(sonic.id, 'sonic-mainnet', 10_000, 5000), // ~500ms blocks
+	[avalanche.name]: chain(avalanche.id, 'avax-mainnet', 30_000, 5000), // ~2s blocks
+	[sonic.name]: chain(sonic.id, 'sonic-mainnet', 10_000, 5000), // ~500ms blocks
 };
 
 // ### DEPLOYMENTS ###
@@ -72,16 +70,28 @@ const many = (chainId: number, names: string[], from: string) => ({
 	startBlock: startBlock(chainId, from),
 });
 
+// Retired chains (Frankencoin-ZCHF/Frankencoin#141) are indexed up to a fixed block: their history is needed, the
+// mainnet settlements deduct their profits. Every contract there needs the end block, otherwise the chain stays live.
+// Ponder still requests a few blocks from their RPC on every start.
+const retiredEndBlocks: Partial<Record<number, number>> = {
+	[avalanche.id]: 103280636, // 2026-12-16
+	[sonic.id]: 84188872, // 2026-12-16
+};
+
 /** One entry per sidechain. */
-const sidechains = <T>(entry: (chainId: number) => T) => ({
-	[polygon.name]: entry(polygon.id),
-	[arbitrum.name]: entry(arbitrum.id),
-	[optimism.name]: entry(optimism.id),
-	[base.name]: entry(base.id),
-	[gnosis.name]: entry(gnosis.id),
-	// [avalanche.name]: entry(avalanche.id),
-	// [sonic.name]: entry(sonic.id),
-});
+const sidechains = <T extends object>(entry: (chainId: number) => T) => {
+	const bounded = (chainId: number) => ({ ...entry(chainId), endBlock: retiredEndBlocks[chainId] });
+
+	return {
+		[polygon.name]: bounded(polygon.id),
+		[arbitrum.name]: bounded(arbitrum.id),
+		[optimism.name]: bounded(optimism.id),
+		[base.name]: bounded(base.id),
+		[gnosis.name]: bounded(gnosis.id),
+		[avalanche.name]: bounded(avalanche.id),
+		[sonic.name]: bounded(sonic.id),
+	};
+};
 
 // Stablecoin swap bridges. V1 emits no events and is indexed through its source stablecoin's transfers.
 // Retired bridges are expired and stay commented out here and in `contracts`.
