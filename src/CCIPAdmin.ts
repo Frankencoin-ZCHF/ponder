@@ -1,5 +1,6 @@
 import { ponder } from 'ponder:registry';
 import { CCIPAdminProposal, CCIPAdminChain } from 'ponder:schema';
+import { touch } from './lib/SyncState';
 
 const toJson = (obj: unknown): string =>
 	JSON.stringify(obj, (_, v) => (typeof v === 'bigint' ? v.toString() : v));
@@ -7,6 +8,8 @@ const toJson = (obj: unknown): string =>
 // ── Proposal lifecycle ────────────────────────────────────────────────────────
 
 ponder.on('CCIPAdmin:ProposalMade', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const { hash, deadline } = event.args;
 	await context.db.insert(CCIPAdminProposal).values({
 		chainId: context.chain.id,
@@ -19,6 +22,8 @@ ponder.on('CCIPAdmin:ProposalMade', async ({ event, context }) => {
 });
 
 ponder.on('CCIPAdmin:AddChainProposed', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const { hash, proposer, update } = event.args;
 	await context.db.update(CCIPAdminProposal, { chainId: context.chain.id, hash }).set({
 		proposer,
@@ -28,6 +33,8 @@ ponder.on('CCIPAdmin:AddChainProposed', async ({ event, context }) => {
 });
 
 ponder.on('CCIPAdmin:RemoveChainProposed', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const { hash, proposer, chain } = event.args;
 	await context.db.update(CCIPAdminProposal, { chainId: context.chain.id, hash }).set({
 		proposer,
@@ -37,6 +44,8 @@ ponder.on('CCIPAdmin:RemoveChainProposed', async ({ event, context }) => {
 });
 
 ponder.on('CCIPAdmin:RemotePoolUpdateProposed', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const { hash, proposer, update } = event.args;
 	await context.db.update(CCIPAdminProposal, { chainId: context.chain.id, hash }).set({
 		proposer,
@@ -46,6 +55,8 @@ ponder.on('CCIPAdmin:RemotePoolUpdateProposed', async ({ event, context }) => {
 });
 
 ponder.on('CCIPAdmin:AdminTransferProposed', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const { hash, proposer, newAdmin } = event.args;
 	await context.db.update(CCIPAdminProposal, { chainId: context.chain.id, hash }).set({
 		proposer,
@@ -55,6 +66,8 @@ ponder.on('CCIPAdmin:AdminTransferProposed', async ({ event, context }) => {
 });
 
 ponder.on('CCIPAdmin:ProposalDenied', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	await context.db.update(CCIPAdminProposal, { chainId: context.chain.id, hash: event.args.hash }).set({
 		status: 'Denied',
 		deniedAt: event.block.timestamp,
@@ -63,6 +76,8 @@ ponder.on('CCIPAdmin:ProposalDenied', async ({ event, context }) => {
 });
 
 ponder.on('CCIPAdmin:ProposalEnacted', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	await context.db.update(CCIPAdminProposal, { chainId: context.chain.id, hash: event.args.hash }).set({
 		status: 'Enacted',
 		enactedAt: event.block.timestamp,
@@ -73,6 +88,8 @@ ponder.on('CCIPAdmin:ProposalEnacted', async ({ event, context }) => {
 // ── Chain state ───────────────────────────────────────────────────────────────
 
 ponder.on('CCIPAdmin:ChainAdded', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const { config } = event.args;
 	await context.db
 		.insert(CCIPAdminChain)
@@ -101,6 +118,8 @@ ponder.on('CCIPAdmin:ChainAdded', async ({ event, context }) => {
 });
 
 ponder.on('CCIPAdmin:ChainRemoved', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const existing = await context.db.find(CCIPAdminChain, { chainId: context.chain.id, remoteChainSelector: BigInt(event.args.id) });
 	if (!existing) return;
 	await context.db
@@ -110,6 +129,8 @@ ponder.on('CCIPAdmin:ChainRemoved', async ({ event, context }) => {
 
 // Note: RateLimit ABI names are swapped vs token pool semantics — "inboundConfigs" is the outbound limiter and vice versa
 ponder.on('CCIPAdmin:RateLimit', async ({ event, context }) => {
+	await touch(context, event, 'ccip');
+
 	const { remoteChain, inboundConfigs, outboundConfig } = event.args;
 	await context.db
 		.insert(CCIPAdminChain)

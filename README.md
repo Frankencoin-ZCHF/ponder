@@ -20,9 +20,6 @@ ALCHEMY_RPC_KEY=your_key_here
 
 # Optional: Postgres (omit to use SQLite)
 DATABASE_URL=postgres://...
-
-# Optional: analytics tables (disabled by default)
-ENABLE_TRANSACTION_LOG=false
 ```
 
 ## Commands
@@ -30,7 +27,7 @@ ENABLE_TRANSACTION_LOG=false
 ```bash
 yarn dev          # development (live reload, no UI)
 yarn dev:ui       # development with Ponder UI
-yarn start        # production
+yarn start        # production, new schema run_<unix time>; resume with --schema <name>
 yarn codegen      # regenerate types after schema changes
 yarn typecheck    # TypeScript check
 ```

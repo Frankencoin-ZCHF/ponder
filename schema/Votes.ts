@@ -18,6 +18,7 @@ export const FCSDelegation = onchainTable(
 export const MainnetVotesSynced = onchainTable(
 	'MainnetVotesSynced',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		targetChain: t.bigint().notNull(),
 		receiver: t.hex().notNull(),
 		syncedVoters: t.text().notNull(), // JSON-serialized address[]
@@ -26,7 +27,7 @@ export const MainnetVotesSynced = onchainTable(
 		txHash: t.hex().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.targetChain, table.receiver, table.count] }),
+		pk: primaryKey({ columns: [table.chainId, table.targetChain, table.receiver, table.count] }),
 	})
 );
 

@@ -1,4 +1,4 @@
-import { onchainTable, primaryKey } from 'ponder';
+import { index, onchainTable, primaryKey } from 'ponder';
 
 // status
 
@@ -103,6 +103,7 @@ export const SavingsActivity = onchainTable(
 	}),
 	(table) => ({
 		pk: primaryKey({ columns: [table.chainId, table.module, table.account, table.count] }),
+		account: index().on(table.account),
 	})
 );
 

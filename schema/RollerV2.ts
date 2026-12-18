@@ -3,6 +3,7 @@ import { onchainTable, primaryKey } from 'ponder';
 export const RollerV2Rolled = onchainTable(
 	'RollerV2Rolled',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		created: t.bigint().notNull(),
 		count: t.bigint().notNull(),
 		blockheight: t.bigint().notNull(),
@@ -16,7 +17,7 @@ export const RollerV2Rolled = onchainTable(
 	}),
 	(table) => ({
 		pk: primaryKey({
-			columns: [table.source, table.target, table.count],
+			columns: [table.chainId, table.source, table.target, table.count],
 		}),
 	})
 );

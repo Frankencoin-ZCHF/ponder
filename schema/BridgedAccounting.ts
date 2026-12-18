@@ -3,6 +3,7 @@ import { onchainTable, primaryKey } from 'ponder';
 export const BridgedAccountingReceivedSettlement = onchainTable(
 	'BridgedAccountingReceivedSettlement',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		chain: t.bigint().notNull(),
 		sender: t.hex().notNull(),
 		created: t.bigint().notNull(),
@@ -12,6 +13,6 @@ export const BridgedAccountingReceivedSettlement = onchainTable(
 		losses: t.bigint().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.chain, table.sender, table.count] }),
+		pk: primaryKey({ columns: [table.chainId, table.chain, table.sender, table.count] }),
 	})
 );
