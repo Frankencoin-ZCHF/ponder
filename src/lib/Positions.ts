@@ -13,6 +13,11 @@ type Ev = { block: { number: bigint; hash: `0x${string}`; timestamp: bigint } };
 type PositionRow = typeof Position.$inferSelect;
 type Counter = 'ownerTransfers' | 'mintingUpdates' | 'challengesStarted' | 'bidsAverted' | 'bidsSucceeded';
 
+/** A closed or denied position can mint and clone nothing: its availability is stored as 0 and no longer refreshed. */
+export function isInactive(position: { closed: boolean; denied: boolean }) {
+	return position.closed || position.denied;
+}
+
 export function findPosition(context: Ctx, position: Address) {
 	return context.db.find(Position, { chainId: context.chain.id, position: normalizeAddress(position) });
 }

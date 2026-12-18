@@ -4,7 +4,7 @@ import { CommonEcosystem } from 'ponder:schema';
 import { getAbiItem, maxUint256, toEventSelector } from 'viem';
 import { findChallenge, recordBid, startChallenge } from './lib/Challenges';
 import { indexMintingRevenue } from './lib/MintingRevenue';
-import { insertPosition, updatePosition } from './lib/Positions';
+import { findPosition, insertPosition, isInactive, updatePosition } from './lib/Positions';
 import { ensureToken } from './lib/Token';
 import { normalizeAddress } from './utils/format';
 import { readWithFallback } from './utils/rpc';
@@ -77,7 +77,8 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 	// ------------------------------------------------------------------
 	// ------------------------------------------------------------------
 	// If clone, update original position
-	if (!isOriginal) {
+	const originalRow = isOriginal ? null : await findPosition(context, original);
+	if (originalRow && !isInactive(originalRow)) {
 		const [originalLimitForClones, originalAvailableForClones] = await Promise.all([
 			client.readContract({ abi: PositionV1ABI, address: original, functionName: 'limit' }),
 			client.readContract({ abi: PositionV1ABI, address: original, functionName: 'limitForClones' }),
@@ -101,7 +102,7 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 		original: normalizeAddress(original),
 		parent: normalizeAddress(original),
 		annualInterestPPM,
-		availableForClones,
+		availableForClones: denied ? 0n : availableForClones,
 		created,
 		isOriginal,
 		minimumCollateral,
@@ -112,7 +113,7 @@ ponder.on('MintingHubV1:PositionOpened', async ({ event, context }) => {
 		price,
 		collateralBalance,
 		minted,
-		limitForClones,
+		limitForClones: denied ? 0n : limitForClones,
 		cooldown: BigInt(cooldown),
 		closed: false,
 		denied,

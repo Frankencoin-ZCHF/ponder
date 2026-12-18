@@ -34,6 +34,7 @@ The app is out of scope: it will be rebuilt and migrated separately, so the back
 - Running counters (transfer references, profit/loss, trades) count per chain. They no longer depend on the order in which chains are indexed, so they work as cursors.
 - `limitForPosition` and `availableForPosition` are not stored: `collateralBalance * price / 1e18`, minus `minted`.
 - `annualInterestPPM` of a V2 position is the current base rate plus `riskPremiumPPM`.
+- A closed or denied position has no availability: `availableForClones`, `availableForMinting` and, for V1, `limitForClones` are stored as 0 when it closes or is denied, and the snapshot no longer refreshes it. Before, these kept the value of the last event, and `closed` stayed false for positions denied without a later minting update.
 - A new full reindex is required.
 
 ### Verification so far

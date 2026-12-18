@@ -1,6 +1,6 @@
 import { ponder } from 'ponder:registry';
 import { MintingUpdate, PositionOwnerTransfer } from 'ponder:schema';
-import { countPosition, findPosition, updatePosition } from './lib/Positions';
+import { countPosition, findPosition, isInactive, updatePosition } from './lib/Positions';
 import { normalizeAddress } from './utils/format';
 
 /*
@@ -26,14 +26,17 @@ ponder.on('PositionV1:MintingUpdate', async ({ event, context }) => {
 	]);
 
 	if (position) {
+		const closed = collateral == 0n;
+		const inactive = isInactive({ closed, denied: position.denied });
+
 		await updatePosition(context, event, positionAddress, {
 			collateralBalance: collateral,
 			price,
 			minted,
-			limitForClones: limit,
-			availableForClones,
+			limitForClones: inactive ? 0n : limit,
+			availableForClones: inactive ? 0n : availableForClones,
 			cooldown,
-			closed: collateral == 0n,
+			closed,
 		});
 	}
 
@@ -137,7 +140,13 @@ ponder.on('PositionV1:PositionDenied', async ({ event, context }) => {
 		functionName: 'cooldown',
 	});
 
-	await updatePosition(context, event, event.log.address, { cooldown: BigInt(cooldown), denied: true, denyDate: event.block.timestamp });
+	await updatePosition(context, event, event.log.address, {
+		cooldown: BigInt(cooldown),
+		denied: true,
+		denyDate: event.block.timestamp,
+		limitForClones: 0n,
+		availableForClones: 0n,
+	});
 });
 
 ponder.on('PositionV1:OwnershipTransferred', async ({ event, context }) => {

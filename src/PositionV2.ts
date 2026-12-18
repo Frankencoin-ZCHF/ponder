@@ -1,7 +1,7 @@
 import { ponder } from 'ponder:registry';
 import { MintingUpdate, PositionOwnerTransfer } from 'ponder:schema';
 import { requireAddress } from './lib/Chain';
-import { countPosition, findPosition, updatePosition } from './lib/Positions';
+import { countPosition, findPosition, isInactive, updatePosition } from './lib/Positions';
 import { getSavingsRate } from './lib/SavingsRate';
 import { normalizeAddress } from './utils/format';
 import { resolvePositionOwner } from './utils/ownership';
@@ -48,12 +48,14 @@ ponder.on('PositionV2:MintingUpdate', async ({ event, context }) => {
 		getSavingsRate(context, requireAddress(context.chain.id, 'savingsV2')),
 	]);
 
+	const inactive = isInactive({ closed: isClosed, denied: position.denied });
+
 	await updatePosition(context, event, positionAddress, {
 		collateralBalance: collateral,
 		price,
 		minted,
-		availableForMinting,
-		availableForClones,
+		availableForMinting: inactive ? 0n : availableForMinting,
+		availableForClones: inactive ? 0n : availableForClones,
 		cooldown: BigInt(cooldown),
 		closed: isClosed,
 	});
@@ -114,13 +116,19 @@ ponder.on('PositionV2:MintingUpdate', async ({ event, context }) => {
 });
 
 ponder.on('PositionV2:PositionDenied', async ({ event, context }) => {
-	const cooldown = await context.client.readContract({
-		abi: context.contracts.PositionV2.abi,
-		address: event.log.address,
-		functionName: 'cooldown',
-	});
+	const [cooldown, isClosed] = await Promise.all([
+		context.client.readContract({ abi: context.contracts.PositionV2.abi, address: event.log.address, functionName: 'cooldown' }),
+		context.client.readContract({ abi: context.contracts.PositionV2.abi, address: event.log.address, functionName: 'isClosed' }),
+	]);
 
-	await updatePosition(context, event, event.log.address, { cooldown: BigInt(cooldown), denied: true, denyDate: event.block.timestamp });
+	await updatePosition(context, event, event.log.address, {
+		cooldown: BigInt(cooldown),
+		closed: isClosed,
+		denied: true,
+		denyDate: event.block.timestamp,
+		availableForClones: 0n,
+		availableForMinting: 0n,
+	});
 });
 
 ponder.on('PositionV2:OwnershipTransferred', async ({ event, context }) => {

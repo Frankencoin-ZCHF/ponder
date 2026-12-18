@@ -4,7 +4,7 @@ import { CommonEcosystem } from 'ponder:schema';
 import { getAbiItem, maxUint256, toEventSelector } from 'viem';
 import { findChallenge, recordBid, startChallenge } from './lib/Challenges';
 import { indexMintingRevenue } from './lib/MintingRevenue';
-import { insertPosition, updatePosition } from './lib/Positions';
+import { findPosition, insertPosition, isInactive, updatePosition } from './lib/Positions';
 import { ensureToken } from './lib/Token';
 import { normalizeAddress } from './utils/format';
 import { resolvePositionOwner } from './utils/ownership';
@@ -96,7 +96,8 @@ ponder.on('MintingHubV2:PositionOpened', async ({ event, context }) => {
 	// ------------------------------------------------------------------
 	// ------------------------------------------------------------------
 	// If clone, update original position
-	if (isClone) {
+	const originalRow = isClone ? await findPosition(context, original) : null;
+	if (originalRow && !isInactive(originalRow)) {
 		// Same collateral dependency as above: these views revert if the family's collateral reverts on balanceOf.
 		const [originalAvailableForClones, originalAvailableForMinting] = await Promise.all([
 			readWithFallback(
@@ -130,8 +131,8 @@ ponder.on('MintingHubV2:PositionOpened', async ({ event, context }) => {
 		original: normalizeAddress(original),
 		parent: normalizeAddress(parent),
 		riskPremiumPPM,
-		availableForClones,
-		availableForMinting,
+		availableForClones: denied ? 0n : availableForClones,
+		availableForMinting: denied ? 0n : availableForMinting,
 		created,
 		isOriginal,
 		minimumCollateral,
