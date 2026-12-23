@@ -7,7 +7,7 @@
 
 ## Overview
 
-Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes events from **8 chains** (Ethereum mainnet + Polygon, Arbitrum, Optimism, Base, Avalanche, Gnosis, Sonic) and exposes all data via an auto-generated GraphQL API.
+Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes events from **6 chains** (Ethereum mainnet + Polygon, Arbitrum, Optimism, Base, Sonic) and exposes all data via an auto-generated GraphQL API.
 
 **Deployments:**
 - Production: `ponder.frankencoin.com`
@@ -45,7 +45,7 @@ Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes even
 - UniswapAmplifier (`abis/UniswapAmplifier.ts`, vendored) — ZCHF minter for Uniswap v3 ZCHF/USD liquidity
 - AmplifiedPosition — EIP-1167 clones, factory-discovered from `AmplifiedPositionCreated` events
 
-**All 8 chains:**
+**All 6 chains:**
 - Bridged Frankencoin (ERC20)
 - Bridged Savings / SavingsReferral
 - Transfer Reference (payment memos + cross-chain tracking)
@@ -53,7 +53,7 @@ Production blockchain indexer for the Frankencoin (ZCHF) ecosystem. Indexes even
 - CCIP Admin
 - MinterGovernance — minter proposals, one instance per chain
 
-**7 L2s only:** BridgedVotes — FCS vote CCIPReceiver, syncs votes pushed from `MainnetVotes`
+**5 L2s only:** BridgedVotes — FCS vote CCIPReceiver, syncs votes pushed from `MainnetVotes`
 
 ### Factory Pattern
 
@@ -171,7 +171,7 @@ Deployments: mainnet `0xa130...ED8C58` (ZCHF/USDT), Optimism `0x15CE...20F0d8F` 
 ### FCS & Governance
 `FCSWrapped`, `FCSUnwrapped`, `FCSDeposit`, `FCSWithdraw`, `FCSTradeChart`, `FCSShot`, `MinterGovernanceMinterAnnounced`, `MinterGovernanceRewarded`, `FCSDelegation`, `MainnetVotesSynced`, `BridgedVotesReceived`
 
-FCS is an ERC-4626 vault (mainnet-only) wrapping Equity 1:1; deposits/withdrawals mint/burn FCS against FPS. `MinterGovernance` (all 8 chains) tracks minter proposals and caller rewards. Vote delegation and cross-chain sync run through `MainnetVotes` (mainnet, CCIP sender) and `BridgedVotes` (7 L2s, CCIP receiver) into the shared `FCSDelegation` table. All four contracts share one `startFCSGovernance` block per chain (same `GovernanceFactory` deploy tx).
+FCS is an ERC-4626 vault (mainnet-only) wrapping Equity 1:1; deposits/withdrawals mint/burn FCS against FPS. `MinterGovernance` (all 6 chains) tracks minter proposals and caller rewards. Vote delegation and cross-chain sync run through `MainnetVotes` (mainnet, CCIP sender) and `BridgedVotes` (5 L2s, CCIP receiver) into the shared `FCSDelegation` table. All four contracts share one `startFCSGovernance` block per chain (same `GovernanceFactory` deploy tx).
 
 ---
 

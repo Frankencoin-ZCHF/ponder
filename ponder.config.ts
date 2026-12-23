@@ -1,5 +1,5 @@
 import { createConfig, factory, mergeAbis } from 'ponder';
-import { arbitrum, avalanche, base, gnosis, mainnet, optimism, polygon, sonic } from 'viem/chains';
+import { arbitrum, base, mainnet, optimism, polygon, sonic } from 'viem/chains';
 import { createPublicClient, erc20Abi, http } from 'viem';
 import {
 	ADDRESS,
@@ -69,18 +69,6 @@ export const config = {
 		// (~2.5 days lag at the time of the fix). 4s gives a 12.5 blocks/s ceiling.
 		pollingInterval: Math.min(parseInt(process.env.POLLING_INTERVAL_MS || '30000'), 4000),
 		ethGetLogsBlockRange: 10000, // ~200ms blocks — batch more to reduce request count
-	},
-	[avalanche.id]: {
-		rpc: `https://avax-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
-		ethGetLogsBlockRange: 5000, // ~2s blocks
-	},
-	[gnosis.id]: {
-		rpc: `https://gnosis-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
-		ethGetLogsBlockRange: 5000, // ~5s blocks
 	},
 	[sonic.id]: {
 		rpc: `https://sonic-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
@@ -153,20 +141,6 @@ export default createConfig({
 			ethGetLogsBlockRange: config[base.id].ethGetLogsBlockRange,
 			rpc: config[base.id].rpc,
 		},
-		[avalanche.name]: {
-			id: avalanche.id,
-			maxRequestsPerSecond: config[avalanche.id].maxRequestsPerSecond,
-			pollingInterval: config[avalanche.id].pollingInterval,
-			ethGetLogsBlockRange: config[avalanche.id].ethGetLogsBlockRange,
-			rpc: config[avalanche.id].rpc,
-		},
-		[gnosis.name]: {
-			id: gnosis.id,
-			maxRequestsPerSecond: config[gnosis.id].maxRequestsPerSecond,
-			pollingInterval: config[gnosis.id].pollingInterval,
-			ethGetLogsBlockRange: config[gnosis.id].ethGetLogsBlockRange,
-			rpc: config[gnosis.id].rpc,
-		},
 		[sonic.name]: {
 			id: sonic.id,
 			maxRequestsPerSecond: config[sonic.id].maxRequestsPerSecond,
@@ -200,14 +174,6 @@ export default createConfig({
 				[base.name]: {
 					address: addr[base.id].ccipBridgedFrankencoin,
 					startBlock: block[base.id].ccipBridgedFrankencoin,
-				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].ccipBridgedFrankencoin,
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: addr[gnosis.id].ccipBridgedFrankencoin,
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
 				},
 				[sonic.name]: {
 					address: addr[sonic.id].ccipBridgedFrankencoin,
@@ -303,14 +269,6 @@ export default createConfig({
 					address: [addr[base.id].ccipBridgedSavings],
 					startBlock: block[base.id].ccipBridgedFrankencoin,
 				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedSavings],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: [addr[gnosis.id].ccipBridgedSavings],
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
 				[sonic.name]: {
 					address: [addr[sonic.id].ccipBridgedSavings],
 					startBlock: block[sonic.id].ccipBridgedFrankencoin,
@@ -341,14 +299,6 @@ export default createConfig({
 					address: [addr[base.id].ccipBridgedSavings],
 					startBlock: block[base.id].ccipBridgedSavings,
 				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedSavings],
-					startBlock: block[avalanche.id].ccipBridgedSavings,
-				},
-				[gnosis.name]: {
-					address: [addr[gnosis.id].ccipBridgedSavings],
-					startBlock: block[gnosis.id].ccipBridgedSavings,
-				},
 				[sonic.name]: {
 					address: [addr[sonic.id].ccipBridgedSavings],
 					startBlock: block[sonic.id].ccipBridgedSavings,
@@ -378,14 +328,6 @@ export default createConfig({
 				[base.name]: {
 					address: addr[base.id].minterGovernance,
 					startBlock: block[base.id].minterGovernance,
-				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].minterGovernance,
-					startBlock: block[avalanche.id].minterGovernance,
-				},
-				[gnosis.name]: {
-					address: addr[gnosis.id].minterGovernance,
-					startBlock: block[gnosis.id].minterGovernance,
 				},
 				[sonic.name]: {
 					address: addr[sonic.id].minterGovernance,
@@ -462,14 +404,6 @@ export default createConfig({
 					address: [addr[base.id].ccipBridgedFrankencoin],
 					startBlock: block[base.id].ccipBridgedFrankencoin,
 				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedFrankencoin],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: [addr[gnosis.id].ccipBridgedFrankencoin],
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
 				[sonic.name]: {
 					address: [addr[sonic.id].ccipBridgedFrankencoin],
 					startBlock: block[sonic.id].ccipBridgedFrankencoin,
@@ -501,14 +435,6 @@ export default createConfig({
 				[base.name]: {
 					address: addr[base.id].ccipAdmin,
 					startBlock: block[base.id].ccipBridgedFrankencoin,
-				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].ccipAdmin,
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: addr[gnosis.id].ccipAdmin,
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
 				},
 				[sonic.name]: {
 					address: addr[sonic.id].ccipAdmin,
@@ -547,14 +473,6 @@ export default createConfig({
 				[base.name]: {
 					address: addr[base.id].bridgedVotes,
 					startBlock: block[base.id].bridgedVotes,
-				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].bridgedVotes,
-					startBlock: block[avalanche.id].bridgedVotes,
-				},
-				[gnosis.name]: {
-					address: addr[gnosis.id].bridgedVotes,
-					startBlock: block[gnosis.id].bridgedVotes,
 				},
 				[sonic.name]: {
 					address: addr[sonic.id].bridgedVotes,
@@ -641,14 +559,6 @@ export default createConfig({
 				[base.name]: {
 					address: [addr[base.id].ccipBridgedFrankencoin],
 					startBlock: block[base.id].ccipBridgedFrankencoin,
-				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedFrankencoin],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: [addr[gnosis.id].ccipBridgedFrankencoin],
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
 				},
 				[sonic.name]: {
 					address: [addr[sonic.id].ccipBridgedFrankencoin],
