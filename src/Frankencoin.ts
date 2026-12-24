@@ -62,6 +62,7 @@ async function addEarningsPerFPS(
 
 ponder.on('Frankencoin:Profit', async ({ event, context }) => {
 	await touch(context, event, 'minters');
+	await touch(context, event, 'equity');
 
 	const minter = normalizeAddress(event.args.reportingMinter);
 	const isHomeChain = hasEquity(context.chain.id);
@@ -118,6 +119,7 @@ ponder.on('Frankencoin:Profit', async ({ event, context }) => {
 
 ponder.on('Frankencoin:Loss', async ({ event, context }) => {
 	await touch(context, event, 'minters');
+	await touch(context, event, 'equity');
 
 	const minter = normalizeAddress(event.args.reportingMinter);
 	const isHomeChain = hasEquity(context.chain.id);

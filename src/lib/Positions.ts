@@ -82,10 +82,13 @@ async function applyToAggregate(context: Ctx, event: Ev, before: PositionRow | n
 	await writeAggregate(context, event, after.version, b.minted - a.minted, b.weighted - a.weighted, baseRatePPM);
 }
 
-/** Recomputes V2 interest after the lead rate changed. */
+/** Recomputes the V2 interest forecast (`annualInterests`) after the lead rate changed. */
 export async function applyBaseRate(context: Ctx, event: Ev, baseRatePPM: number) {
 	const current = await context.db.find(PositionAggregate, { chainId: context.chain.id, version: 2 });
-	if (current) await writeAggregate(context, event, 2, 0n, 0n, baseRatePPM);
+	if (!current) return;
+
+	await touch(context, event, 'positions');
+	await writeAggregate(context, event, 2, 0n, 0n, baseRatePPM);
 }
 
 async function writeAggregate(context: Ctx, event: Ev, version: number, minted: bigint, weighted: bigint, baseRatePPM: number) {
