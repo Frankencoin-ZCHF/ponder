@@ -1,5 +1,5 @@
 import { SavingsABI } from '@frankencoin/zchf';
-import { ponder } from 'ponder:registry';
+import { ponder, type Context } from 'ponder:registry';
 import {
 	CommonEcosystem,
 	SavingsActivity,
@@ -8,10 +8,11 @@ import {
 	SavingsReferrerMapping,
 	SavingsStatus,
 } from 'ponder:schema';
-import { Address, zeroAddress } from 'viem';
+import { Address, decodeEventLog, erc20Abi, Hash, zeroAddress } from 'viem';
 import { recordSavings } from './lib/EcosystemDaily';
 import { getSavingsRate } from './lib/SavingsRate';
 import { normalizeAddress } from './utils/format';
+import { zchfAddress } from './lib/Chain';
 import { touch } from './lib/SyncState';
 
 /*
@@ -246,12 +247,9 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 		balance: mapping.balance,
 	});
 
-	// `referrer` is read at the end of the block, an account emptied in that block has none anymore
-	let paidReferrer = normalizeAddress(referrer);
-	if (paidReferrer === zeroAddress && earnings > 0n) {
-		const known = await context.db.find(SavingsReferrerMapping, { chainId, module, account });
-		paidReferrer = known?.referrer ?? zeroAddress;
-	}
+	// `referrer` is read at the end of the block, after a possible change of referrer in the same call or block.
+	// The fee went to the referrer before that change, so take it from the fee transfer.
+	const paidReferrer = earnings > 0n ? await feeRecipient(context, event.transaction.hash, event.log.logIndex, module, earnings) : zeroAddress;
 
 	// referrer mapping indexing
 	await context.db
@@ -413,3 +411,21 @@ ponder.on('SavingsReferral:Withdrawn', async ({ event, context }) => {
 			referrerFee,
 		}));
 });
+
+/**
+ * Receiver of the referral fee. `refresh()` transfers the fee (ZCHF `Transfer` from the module) right before it emits
+ * `InterestCollected`, and only afterwards does `setReferrer()` install a new referrer.
+ */
+async function feeRecipient(context: Pick<Context, 'client' | 'chain'>, hash: Hash, logIndex: number, module: Address, fee: bigint): Promise<Address> {
+	const receipt = await context.client.getTransactionReceipt({ hash });
+	const log = receipt.logs.find((l) => l.logIndex === logIndex - 1);
+	if (log && normalizeAddress(log.address) === normalizeAddress(zchfAddress(context.chain.id))) {
+		try {
+			const transfer = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics, eventName: 'Transfer' });
+			if (normalizeAddress(transfer.args.from) === module && transfer.args.value === fee) return normalizeAddress(transfer.args.to);
+		} catch {
+			// not a Transfer, handled below
+		}
+	}
+	throw new Error(`No referral fee transfer before InterestCollected (tx ${hash}, log ${logIndex})`);
+}
