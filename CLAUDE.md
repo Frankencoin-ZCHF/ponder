@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Ponder-based blockchain indexer for Frankencoin (ZCHF). Indexes events from Ethereum mainnet and 7 L2s (Polygon, Arbitrum, Optimism, Base, Avalanche, Gnosis, Sonic) and exposes data via a GraphQL API.
+Ponder-based blockchain indexer for Frankencoin (ZCHF). Indexes events from Ethereum mainnet and 7 L2s (Polygon, Arbitrum, Optimism, Base, Avalanche, Gnosis, Sonic) and exposes data via a GraphQL API. Avalanche and Sonic are retired and indexed only up to a fixed `endBlock` (`retiredEndBlocks` in `ponder.config.ts`).
 
-**Ponder:** 0.17.9 · **ABIs/addresses:** `@frankencoin/zchf`  
+**Ponder:** 0.18.10 · **ABIs/addresses:** `@frankencoin/zchf`  
 **Deployments:** `ponder.frankencoin.com` (main) · `ponder.test.frankencoin.com` (test)
 
 ## Environment
@@ -18,16 +18,13 @@ Create `.env.local` from `.env.example`:
 | `ALCHEMY_RPC_KEY`         | —       | **Required.** Alchemy API key for all RPC endpoints                       |
 | `DATABASE_URL`            | —       | Postgres URL. Omit to use SQLite                                          |
 | `PORT`                    | `42069` | Server port                                                               |
-| `MAX_REQUESTS_PER_SECOND` | `10`    | RPC rate limit                                                            |
-| `POLLING_INTERVAL_MS`     | `30000` | Block polling interval (ms)                                               |
-| `ENABLE_TRANSACTION_LOG`  | `false` | Set `true` to write `AnalyticTransactionLog` / `AnalyticDailyLog` entries |
 
 ## Commands
 
 ```bash
 yarn dev          # Development with live reload (disables UI)
 yarn dev:ui       # Development with Ponder UI
-yarn start        # Production
+yarn start        # Production. Schema per Railway deployment (restarts resume); locally a new run_<unix time>
 yarn codegen      # Regenerate types after schema/config changes
 yarn typecheck    # TypeScript check
 yarn lint         # ESLint
@@ -37,7 +34,7 @@ yarn lint         # ESLint
 
 ### Config (`ponder.config.ts`)
 
-Single config file. Chain settings (RPC, rate limit, polling, block ranges, start blocks) are in the exported `config` object. Contracts are defined in `createConfig({ contracts: ... })`.
+Single config file. Per-chain settings (RPC, rate limit, polling, block range) are fixed in the `chains` object, not in the environment. Contracts are built with the `at` / `many` / `sidechains` helpers from `@frankencoin/zchf` addresses and start blocks.
 
 - **Stablecoin swap bridges:** V2 is indexed from its events. V1 emits none, so it is derived from source stablecoin transfers (`StablecoinBridgeV1In` / `V1Out`). Ponder keeps only one `filter` per event and contract, so each direction needs its own entry. Retired bridges stay commented out.
 - **Start blocks are critical** — wrong start blocks cause full-chain scans. Check `ponder.config.ts` before adding contracts.
@@ -59,24 +56,21 @@ File names mirror schema files. Pattern:
 ponder.on('Contract:EventName', async ({ event, context }) => {
 	const { db, client, chain } = context;
 	// context.client is locked to the event's source chain
-	// For cross-chain reads, use the pre-configured mainnetClient from ponder.config.ts
 });
 ```
 
 ### Helper Libraries (`src/lib/`)
 
-**`TransactionLog.ts` — `updateTransactionLog()`**
+**`EcosystemDaily.ts` — `recordEquity()` / `recordSavings()`**
 
-- Computes analytics snapshots: supply, equity, savings, lead rates, net earnings
-- **Gated by `ENABLE_TRANSACTION_LOG=true`** — returns immediately if not set
-- Also skips non-mainnet chains (mainnet only)
-- All call sites are active; the env guard is the single on/off switch
+- Write the day's row of `EcosystemDaily` for the event's chain only, so indexing order across chains does not matter. Never sum chains in a handler; `/ecosystem/daily` (`src/api/ecosystem.ts`) does that at query time
+- `recordEquity` (home chain) stores equity, FPS supply and price, and the profits and losses booked into equity; `recordSavings` (every chain) the savings balance
 
 **`ERC20MintBurn.ts` — `indexERC20MintBurn()`**
 
 - Called on every `ERC20:Transfer` event; filters for mint (`from == 0x0`) and burn (`to == 0x0`)
-- Writes: `ERC20Status`, `ERC20Mint`/`ERC20Burn`, `ERC20TotalSupply`, `ERC20BalanceMapping`
-- `ERC20TotalSupply` is the source for the API's timestamp-based cross-chain total supply reconstruction
+- Writes: `ERC20Status`, `TokenSupplyDaily`, `ERC20BalanceMapping`
+- `TokenSupplyDaily` feeds `/supply/:token` (`src/api/supply.ts`)
 
 **`ERC20Balance.ts` — `indexERC20Balance()`**
 
@@ -86,20 +80,26 @@ ponder.on('Contract:EventName', async ({ event, context }) => {
 
 | Table                                                  | Purpose                                                                                      |
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `MintingHubV2PositionV2`                               | Current state of all V2 positions                                                            |
-| `MintingHubV2MintingUpdateV2`                          | Full minting update history per position                                                     |
-| `PositionAggregatesV2`                                 | Latest aggregate (totalMinted, annualInterests) — single row per chain                       |
-| `PositionAggregatesV2History`                          | Flat time-series of aggregate snapshots, one row per block per chain                         |
-| `PositionAggregatesV1` / `PositionAggregatesV1History` | Same, for V1 positions                                                                       |
-| `ERC20TotalSupply`                                     | Day-bucketed supply snapshots per chain — powers cross-chain supply charts                   |
-| `ERC20Status`                                          | Current mint/burn counts and supply per token per chain                                      |
-| `AnalyticTransactionLog`                               | Full analytics snapshot per transaction (only with `ENABLE_TRANSACTION_LOG=true`)            |
-| `AnalyticDailyLog`                                     | Daily rollup of analytics (only with `ENABLE_TRANSACTION_LOG=true`)                          |
-| `StablecoinBridgeStatus` / `StablecoinBridgeHistory`  | Swap bridge state and per-log history, amounts in ZCHF units. V1 history is approximate      |
-| `CommonEcosystem`                                      | Key-value store for global aggregates (profits, losses, earnings per FPS, etc.)              |
-| `FCSWrapped`/`FCSDeposit`/etc.                         | FCS (ERC-4626 vault wrapping Equity 1:1) mint/burn and deposit/withdraw events, mainnet-only |
-| `MinterGovernanceMinterAnnounced`                      | Minter proposals via the governance-factory-deployed `MinterGovernance`, all 8 chains        |
+| `Position` / `PositionCounter`                         | Current state and event counters of all positions, V1 and V2 (`version`)                      |
+| `MintingUpdate`, `Challenge`, `ChallengeBid`, `PositionOwnerTransfer` | Position history, both versions                                               |
+| `PositionAggregate` / `PositionAggregateHistory`       | Incremental totals per chain and version                                                     |
+| `Token`                                                | ERC20 metadata, referenced by address                                                        |
+| `SyncState`                                            | Change marker per chain and domain, what consumers subscribe to                              |
+| `TokenSupplyDaily`                                     | Supply, minted and burned per day, chain and token                                           |
+| `ERC20Status` / `ERC20Balance` / `ERC20BalanceMapping` | Token counters, full transfer history, current balances                                      |
+| `EcosystemDaily`                                       | End of day equity pool (home chain) and savings balance (per chain)                          |
+| `StablecoinBridgeStatus` / `StablecoinBridgeHistory`   | Swap bridge state and per-log history, amounts in ZCHF units. V1 history is approximate      |
+| `CommonEcosystem`                                      | Key-value counters, one row per chain and key. Protocol totals are the sum over chains       |
+| `FCSWrapped`/`FCSDeposit`/etc.                         | FCS (ERC-4626 vault wrapping Equity 1:1) events                                              |
+| `MinterGovernanceMinterAnnounced`                      | Minter proposals via `MinterGovernance`, all 8 chains                                        |
 | `FCSDelegation` / `BridgedVotesReceived`               | FCS vote delegation and CCIP-synced cross-chain vote totals                                  |
+
+## Multi-chain rules
+
+- Every table has `chainId` in its primary key.
+- Never assume mainnet in a handler: resolve addresses with `src/lib/Chain.ts` and `context.chain.id`, use `event.log.address` for the emitting contract.
+- Every handler that writes data calls `touch()` (`src/lib/SyncState.ts`).
+- All `Position` writes go through `src/lib/Positions.ts`, which keeps aggregates and sync state correct.
 
 ## Key Patterns
 

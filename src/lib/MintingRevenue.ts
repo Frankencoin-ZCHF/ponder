@@ -1,8 +1,8 @@
 import { type Context } from 'ponder:registry';
 import { MintingRevenueDaily } from 'ponder:schema';
-import { ADDRESS, FrankencoinABI } from '@frankencoin/zchf';
+import { FrankencoinABI } from '@frankencoin/zchf';
 import { parseEventLogs, type Hex } from 'viem';
-import { mainnet } from 'viem/chains';
+import { zchfAddress } from './Chain';
 import { normalizeAddress } from '../utils/format';
 
 const ONE_DAY_SECONDS = 86400n;
@@ -48,7 +48,7 @@ export async function indexMintingRevenue({
 		.filter((l) => normalizeAddress(l.address) === hubNorm && boundaryTopics.includes(l.topics[0] as Hex) && l.logIndex < logIndex)
 		.reduce((max, l) => Math.max(max, l.logIndex), -1);
 
-	const zchf = normalizeAddress(ADDRESS[mainnet.id].frankencoin);
+	const zchf = normalizeAddress(zchfAddress(chainId));
 	const reporterNorm = normalizeAddress(reporter);
 
 	const events = parseEventLogs({

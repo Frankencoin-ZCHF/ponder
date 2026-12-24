@@ -1,6 +1,7 @@
 import { ponder } from 'ponder:registry';
 import { CommonEcosystem, MinterGovernanceMinterAnnounced, MinterGovernanceRewarded } from 'ponder:schema';
 import { normalizeAddress } from './utils/format';
+import { touch } from './lib/SyncState';
 
 /*
 Events
@@ -10,13 +11,15 @@ MinterGovernance:Rewarded
 */
 
 ponder.on('MinterGovernance:MinterAnnounced', async ({ event, context }) => {
+	await touch(context, event, 'minters');
+
 	const chainId = context.chain.id;
 	const who = normalizeAddress(event.args.who);
 	const minter = normalizeAddress(event.args.minter);
 
 	const counter = await context.db
 		.insert(CommonEcosystem)
-		.values({ id: `MinterGovernance:${chainId}:MinterAnnouncedCounter`, value: '', amount: 1n })
+		.values({ chainId, id: `MinterGovernance:MinterAnnouncedCounter`, value: '', amount: 1n })
 		.onConflictDoUpdate((current) => ({ amount: current.amount + 1n }));
 
 	await context.db.insert(MinterGovernanceMinterAnnounced).values({
@@ -31,13 +34,15 @@ ponder.on('MinterGovernance:MinterAnnounced', async ({ event, context }) => {
 });
 
 ponder.on('MinterGovernance:Rewarded', async ({ event, context }) => {
+	await touch(context, event, 'minters');
+
 	const chainId = context.chain.id;
 	const caller = normalizeAddress(event.args.caller);
 	const token = normalizeAddress(event.args.token);
 
 	const counter = await context.db
 		.insert(CommonEcosystem)
-		.values({ id: `MinterGovernance:${chainId}:RewardedCounter`, value: '', amount: 1n })
+		.values({ chainId, id: `MinterGovernance:RewardedCounter`, value: '', amount: 1n })
 		.onConflictDoUpdate((current) => ({ amount: current.amount + 1n }));
 
 	await context.db.insert(MinterGovernanceRewarded).values({

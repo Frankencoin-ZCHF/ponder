@@ -1,4 +1,4 @@
-import { onchainTable, primaryKey } from 'ponder';
+import { index, onchainTable, primaryKey } from 'ponder';
 
 export const TransferReference = onchainTable(
 	'TransferReference',
@@ -19,5 +19,7 @@ export const TransferReference = onchainTable(
 		pk: primaryKey({
 			columns: [table.chainId, table.count],
 		}),
+		from: index().on(table.from),
+		to: index().on(table.to),
 	})
 );

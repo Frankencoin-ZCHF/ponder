@@ -4,6 +4,7 @@ import { Address, Hash, Hex, zeroAddress } from 'viem';
 import { normalizeAddress } from './utils/format';
 import { getCCIPV2Recipient } from './lib/CCIPV2Recipient';
 import { getCCIPV16Recipient } from './lib/CCIPV16Recipient';
+import { touch } from './lib/SyncState';
 
 /*
 Events
@@ -21,9 +22,12 @@ event Transfer(address indexed from, uint64 toChain, bytes indexed to, uint256 v
 */
 
 ponder.on('TransferReference:CrossTransfer', async ({ event, context }) => {
+	await touch(context, event, 'transfers');
+
 	const counter = await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'TransferReference:Counter',
 			value: '',
 			amount: 1n,
@@ -39,8 +43,8 @@ ponder.on('TransferReference:CrossTransfer', async ({ event, context }) => {
 		count: counter.amount,
 		created: event.block.timestamp,
 		txHash: event.transaction.hash,
-		sender: event.args.sender,
-		from: event.args.from,
+		sender: normalizeAddress(event.args.sender),
+		from: normalizeAddress(event.args.from),
 		to: target,
 		toBytes: event.args.to,
 		targetChain: event.args.toChain,
@@ -52,9 +56,12 @@ ponder.on('TransferReference:CrossTransfer', async ({ event, context }) => {
 ponder.on(
 	'TransferReference:Transfer(address indexed from, address indexed to, uint256 amount, string ref)',
 	async ({ event, context }) => {
+	await touch(context, event, 'transfers');
+
 		const counter = await context.db
 			.insert(CommonEcosystem)
 			.values({
+				chainId: context.chain.id,
 				id: 'TransferReference:Counter',
 				value: '',
 				amount: 1n,
@@ -68,9 +75,9 @@ ponder.on(
 			count: counter.amount,
 			created: event.block.timestamp,
 			txHash: event.transaction.hash,
-			sender: event.transaction.from,
-			from: event.args.from,
-			to: event.args.to,
+			sender: normalizeAddress(event.transaction.from),
+			from: normalizeAddress(event.args.from),
+			to: normalizeAddress(event.args.to),
 			toBytes: '0x', // no bytes
 			targetChain: 0n, // mainnet tx with ref
 			amount: event.args.amount,
@@ -82,9 +89,12 @@ ponder.on(
 ponder.on(
 	'TransferReference:Transfer(address indexed from, uint64 toChain, bytes indexed to, uint256 value)',
 	async ({ event, context }) => {
+	await touch(context, event, 'transfers');
+
 		const counter = await context.db
 			.insert(CommonEcosystem)
 			.values({
+				chainId: context.chain.id,
 				id: 'TransferReference:Counter',
 				value: '',
 				amount: 1n,
@@ -100,8 +110,8 @@ ponder.on(
 			count: counter.amount,
 			created: event.block.timestamp,
 			txHash: event.transaction.hash,
-			sender: event.transaction.from,
-			from: event.args.from,
+			sender: normalizeAddress(event.transaction.from),
+			from: normalizeAddress(event.args.from),
 			to: target,
 			toBytes: event.args.to,
 			targetChain: event.args.toChain,

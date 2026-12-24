@@ -5,6 +5,7 @@ import { onchainTable, primaryKey } from 'ponder';
 export const FCSWrapped = onchainTable(
 	'FCSWrapped',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		who: t.hex().notNull(),
 		amount: t.bigint().notNull(),
 		count: t.bigint().notNull(),
@@ -12,13 +13,14 @@ export const FCSWrapped = onchainTable(
 		txHash: t.hex().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.who, table.created, table.count] }),
+		pk: primaryKey({ columns: [table.chainId, table.who, table.created, table.count] }),
 	})
 );
 
 export const FCSUnwrapped = onchainTable(
 	'FCSUnwrapped',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		who: t.hex().notNull(),
 		amount: t.bigint().notNull(),
 		count: t.bigint().notNull(),
@@ -26,13 +28,14 @@ export const FCSUnwrapped = onchainTable(
 		txHash: t.hex().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.who, table.created, table.count] }),
+		pk: primaryKey({ columns: [table.chainId, table.who, table.created, table.count] }),
 	})
 );
 
 export const FCSDeposit = onchainTable(
 	'FCSDeposit',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		sender: t.hex().notNull(),
 		owner: t.hex().notNull(),
 		assets: t.bigint().notNull(),
@@ -42,13 +45,14 @@ export const FCSDeposit = onchainTable(
 		txHash: t.hex().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.owner, table.created, table.count] }),
+		pk: primaryKey({ columns: [table.chainId, table.owner, table.created, table.count] }),
 	})
 );
 
 export const FCSWithdraw = onchainTable(
 	'FCSWithdraw',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		sender: t.hex().notNull(),
 		receiver: t.hex().notNull(),
 		owner: t.hex().notNull(),
@@ -59,7 +63,7 @@ export const FCSWithdraw = onchainTable(
 		txHash: t.hex().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.owner, table.created, table.count] }),
+		pk: primaryKey({ columns: [table.chainId, table.owner, table.created, table.count] }),
 	})
 );
 
@@ -70,17 +74,19 @@ export const FCSWithdraw = onchainTable(
 export const FCSTradeChart = onchainTable(
 	'FCSTradeChart',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		timestamp: t.bigint().notNull(),
 		lastPrice: t.bigint().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.timestamp] }),
+		pk: primaryKey({ columns: [table.chainId, table.timestamp] }),
 	})
 );
 
 export const FCSShot = onchainTable(
 	'FCSShot',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		target: t.hex().notNull(),
 		votesDestroyed: t.bigint().notNull(),
 		count: t.bigint().notNull(),
@@ -88,7 +94,7 @@ export const FCSShot = onchainTable(
 		txHash: t.hex().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.target, table.created, table.count] }),
+		pk: primaryKey({ columns: [table.chainId, table.target, table.created, table.count] }),
 	})
 );
 
@@ -97,12 +103,13 @@ export const FCSShot = onchainTable(
 export const FCSFeeDaily = onchainTable(
 	'FCSFeeDaily',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		date: t.text().notNull(),
 		timestamp: t.bigint().notNull(),
 		amount: t.bigint().notNull(),
 		count: t.bigint().notNull(),
 	}),
 	(table) => ({
-		pk: primaryKey({ columns: [table.date] }),
+		pk: primaryKey({ columns: [table.chainId, table.date] }),
 	})
 );

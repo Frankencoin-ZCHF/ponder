@@ -1,6 +1,9 @@
 import { ponder } from 'ponder:registry';
 import { SavingsStatus, LeadrateRateChanged, LeadRateProposed } from 'ponder:schema';
+import { chainAddresses } from './lib/Chain';
+import { applyBaseRate } from './lib/Positions';
 import { normalizeAddress } from './utils/format';
+import { touch } from './lib/SyncState';
 
 /*
 Events
@@ -10,6 +13,8 @@ Leadrate:RateProposed
 */
 
 ponder.on('Leadrate:RateChanged', async ({ event, context }) => {
+	await touch(context, event, 'leadrate');
+
 	const { newRate } = event.args;
 	const updated = event.block.timestamp;
 	const chainId = context.chain.id;
@@ -49,9 +54,17 @@ ponder.on('Leadrate:RateChanged', async ({ event, context }) => {
 		txHash: event.transaction.hash,
 		approvedRate: newRate,
 	});
+
+	// V2 positions pay their chain's savings rate as base premium
+	const baseModule = chainAddresses(chainId).savingsV2;
+	if (baseModule && module === normalizeAddress(baseModule)) {
+		await applyBaseRate(context, event, newRate);
+	}
 });
 
 ponder.on('Leadrate:RateProposed', async ({ event, context }) => {
+	await touch(context, event, 'leadrate');
+
 	const { who, nextChange, nextRate } = event.args;
 
 	const updated = event.block.timestamp;
@@ -70,7 +83,7 @@ ponder.on('Leadrate:RateProposed', async ({ event, context }) => {
 		chainId,
 		created: updated,
 		blockheight: event.block.number,
-		count: status.counterRateChanged,
+		count: status.counterRateProposed,
 		module,
 		txHash: event.transaction.hash,
 		proposer,

@@ -1,5 +1,5 @@
-import { LeadrateABI, SavingsABI } from '@frankencoin/zchf';
-import { ponder } from 'ponder:registry';
+import { SavingsABI } from '@frankencoin/zchf';
+import { ponder, type Context } from 'ponder:registry';
 import {
 	CommonEcosystem,
 	SavingsActivity,
@@ -8,8 +8,12 @@ import {
 	SavingsReferrerMapping,
 	SavingsStatus,
 } from 'ponder:schema';
-import { Address, zeroAddress } from 'viem';
+import { Address, decodeEventLog, erc20Abi, Hash, zeroAddress } from 'viem';
+import { recordSavings } from './lib/EcosystemDaily';
+import { getSavingsRate } from './lib/SavingsRate';
 import { normalizeAddress } from './utils/format';
+import { zchfAddress } from './lib/Chain';
+import { touch } from './lib/SyncState';
 
 /*
 Events
@@ -20,6 +24,8 @@ SavingsReferral:Withdrawn
 */
 
 ponder.on('SavingsReferral:Saved', async ({ event, context }) => {
+	await touch(context, event, 'savings');
+
 	const { client } = context;
 	const { amount } = event.args;
 
@@ -29,7 +35,7 @@ ponder.on('SavingsReferral:Saved', async ({ event, context }) => {
 	const account: Address = normalizeAddress(event.args.account);
 
 	const [ratePPM, [, , referrer, referrerFee]] = await Promise.all([
-		client.readContract({ abi: LeadrateABI, address: module, functionName: 'currentRatePPM' }),
+		getSavingsRate(context, module),
 		client.readContract({ abi: SavingsABI, address: module, functionName: 'savings', args: [account] }),
 	]);
 
@@ -37,6 +43,7 @@ ponder.on('SavingsReferral:Saved', async ({ event, context }) => {
 	await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Savings:TotalSaved',
 			value: '',
 			amount: amount,
@@ -44,6 +51,8 @@ ponder.on('SavingsReferral:Saved', async ({ event, context }) => {
 		.onConflictDoUpdate((current) => ({
 			amount: current.amount + amount,
 		}));
+
+	await recordSavings(context, event, amount);
 
 	// update global status
 	const status = await context.db
@@ -136,6 +145,8 @@ ponder.on('SavingsReferral:Saved', async ({ event, context }) => {
 });
 
 ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
+	await touch(context, event, 'savings');
+
 	const { client } = context;
 	const { interest, referrerFee: earnings } = event.args;
 
@@ -143,9 +154,11 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 	const chainId = context.chain.id;
 	const module = normalizeAddress(event.log.address);
 	const account: Address = normalizeAddress(event.args.account);
+	// the referrer fee is part of the interest paid, but is not credited to the saver
+	const credited = interest - earnings;
 
 	const [ratePPM, [, , referrer, referrerFee]] = await Promise.all([
-		client.readContract({ abi: LeadrateABI, address: module, functionName: 'currentRatePPM' }),
+		getSavingsRate(context, module),
 		client.readContract({ abi: SavingsABI, address: module, functionName: 'savings', args: [account] }),
 	]);
 
@@ -153,6 +166,7 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 	await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Savings:TotalInterestCollected',
 			value: '',
 			amount: interest,
@@ -160,6 +174,8 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 		.onConflictDoUpdate((current) => ({
 			amount: current.amount + interest,
 		}));
+
+	await recordSavings(context, event, credited);
 
 	// update global status
 	const status = await context.db
@@ -171,7 +187,7 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 			save: 0n,
 			withdraw: 0n,
 			interest: interest,
-			balance: interest,
+			balance: credited,
 			rate: ratePPM,
 			counterSave: 0n,
 			counterWithdraw: 0n,
@@ -183,7 +199,7 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 			updated,
 			rate: ratePPM,
 			interest: current.interest + interest,
-			balance: current.balance + interest,
+			balance: current.balance + credited,
 			counterInterest: current.counterInterest + 1n,
 		}));
 
@@ -199,7 +215,7 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 			save: 0n,
 			withdraw: 0n,
 			interest: interest,
-			balance: interest,
+			balance: credited,
 			counterSave: 0n,
 			counterWithdraw: 0n,
 			counterInterest: 1n,
@@ -207,7 +223,7 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 		.onConflictDoUpdate((current) => ({
 			updated,
 			interest: current.interest + interest,
-			balance: current.balance + interest,
+			balance: current.balance + credited,
 			counterInterest: current.counterInterest + 1n, // count
 		}));
 
@@ -231,6 +247,10 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 		balance: mapping.balance,
 	});
 
+	// `referrer` is read at the end of the block, after a possible change of referrer in the same call or block.
+	// The fee went to the referrer before that change, so take it from the fee transfer.
+	const paidReferrer = earnings > 0n ? await feeRecipient(context, event.transaction.hash, event.log.logIndex, module, earnings) : zeroAddress;
+
 	// referrer mapping indexing
 	await context.db
 		.insert(SavingsReferrerMapping)
@@ -251,7 +271,7 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 		}));
 
 	// referrer earnings indexing
-	if (normalizeAddress(referrer) !== zeroAddress && earnings > 0n) {
+	if (paidReferrer !== zeroAddress && earnings > 0n) {
 		await context.db
 			.insert(SavingsReferrerEarnings)
 			.values({
@@ -260,7 +280,7 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 				account,
 				created: updated,
 				updated,
-				referrer: normalizeAddress(referrer),
+				referrer: paidReferrer,
 				earnings: earnings,
 			})
 			.onConflictDoUpdate((current) => ({
@@ -271,6 +291,8 @@ ponder.on('SavingsReferral:InterestCollected', async ({ event, context }) => {
 });
 
 ponder.on('SavingsReferral:Withdrawn', async ({ event, context }) => {
+	await touch(context, event, 'savings');
+
 	const { client } = context;
 	const { amount } = event.args;
 
@@ -280,7 +302,7 @@ ponder.on('SavingsReferral:Withdrawn', async ({ event, context }) => {
 	const account: Address = normalizeAddress(event.args.account);
 
 	const [ratePPM, [, , referrer, referrerFee]] = await Promise.all([
-		client.readContract({ abi: LeadrateABI, address: module, functionName: 'currentRatePPM' }),
+		getSavingsRate(context, module),
 		client.readContract({ abi: SavingsABI, address: module, functionName: 'savings', args: [account] }),
 	]);
 
@@ -288,6 +310,7 @@ ponder.on('SavingsReferral:Withdrawn', async ({ event, context }) => {
 	await context.db
 		.insert(CommonEcosystem)
 		.values({
+			chainId: context.chain.id,
 			id: 'Savings:TotalWithdrawn',
 			value: '',
 			amount: amount,
@@ -295,6 +318,8 @@ ponder.on('SavingsReferral:Withdrawn', async ({ event, context }) => {
 		.onConflictDoUpdate((current) => ({
 			amount: current.amount + amount,
 		}));
+
+	await recordSavings(context, event, -amount);
 
 	// update global status
 	const status = await context.db
@@ -386,3 +411,21 @@ ponder.on('SavingsReferral:Withdrawn', async ({ event, context }) => {
 			referrerFee,
 		}));
 });
+
+/**
+ * Receiver of the referral fee. `refresh()` transfers the fee (ZCHF `Transfer` from the module) right before it emits
+ * `InterestCollected`, and only afterwards does `setReferrer()` install a new referrer.
+ */
+async function feeRecipient(context: Pick<Context, 'client' | 'chain'>, hash: Hash, logIndex: number, module: Address, fee: bigint): Promise<Address> {
+	const receipt = await context.client.getTransactionReceipt({ hash });
+	const log = receipt.logs.find((l) => l.logIndex === logIndex - 1);
+	if (log && normalizeAddress(log.address) === normalizeAddress(zchfAddress(context.chain.id))) {
+		try {
+			const transfer = decodeEventLog({ abi: erc20Abi, data: log.data, topics: log.topics, eventName: 'Transfer' });
+			if (normalizeAddress(transfer.args.from) === module && transfer.args.value === fee) return normalizeAddress(transfer.args.to);
+		} catch {
+			// not a Transfer, handled below
+		}
+	}
+	throw new Error(`No referral fee transfer before InterestCollected (tx ${hash}, log ${logIndex})`);
+}

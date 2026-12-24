@@ -1,8 +1,7 @@
 import { createConfig, factory, mergeAbis } from 'ponder';
 import { arbitrum, avalanche, base, gnosis, mainnet, optimism, polygon, sonic } from 'viem/chains';
-import { createPublicClient, erc20Abi, http } from 'viem';
+import { erc20Abi } from 'viem';
 import {
-	ADDRESS,
 	BLOCKNUMBER,
 	AmplifiedPositionABI,
 	BridgeAccountingABI,
@@ -25,82 +24,80 @@ import {
 	StablecoinBridgeV2ABI,
 	TransferReferenceABI,
 	UniswapAmplifierABI,
-	UniswapV3PoolABI,
 } from '@frankencoin/zchf';
+import { requireAddress } from './src/lib/Chain';
 
-export const addr = ADDRESS;
-export const block = BLOCKNUMBER;
+// ### CHAINS ###
 
-export const config = {
-	// core deployment
-	[mainnet.id]: {
-		rpc: `https://eth-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
-		ethGetLogsBlockRange: 5000, // ~12s blocks
-	},
+// Settings differ per chain and are fixed here, not in the environment. Ponder's realtime sync ingests at most
+// 50 blocks per poll, so `pollingInterval` has to stay below 50 block times or the chain falls behind permanently.
+const chain = <const Id extends number>(id: Id, alchemyNetwork: string, pollingInterval: number, ethGetLogsBlockRange: number) => ({
+	id,
+	rpc: `https://${alchemyNetwork}.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
+	maxRequestsPerSecond: 10,
+	pollingInterval, // ms
+	ethGetLogsBlockRange,
+});
 
-	// multichain support
-	[polygon.id]: {
-		rpc: `https://polygon-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
-		ethGetLogsBlockRange: 5000, // ~2s blocks
-	},
-	[arbitrum.id]: {
-		rpc: `https://arb-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		// Ponder's realtime sync ingests at most 50 blocks per poll. Arbitrum produces ~4 blocks/s,
-		// so with a 30s poll (1.7 blocks/s ceiling) it falls behind permanently. 4s gives 12.5 blocks/s.
-		pollingInterval: Math.min(parseInt(process.env.POLLING_INTERVAL_MS || '30000'), 4000),
-		ethGetLogsBlockRange: 10000, // ~250ms blocks — batch more to reduce request count
-	},
-	[optimism.id]: {
-		rpc: `https://opt-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
-		ethGetLogsBlockRange: 5000, // ~2s blocks
-	},
-	[base.id]: {
-		rpc: `https://base-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		// Base moved from 2s to 200ms blocks (~5 blocks/s; verified on-chain 2026-11-09). Ponder's realtime sync
-		// ingests at most 50 blocks per poll, so the 30s default (1.7 blocks/s ceiling) fell permanently behind
-		// (~2.5 days lag at the time of the fix). 4s gives a 12.5 blocks/s ceiling.
-		pollingInterval: Math.min(parseInt(process.env.POLLING_INTERVAL_MS || '30000'), 4000),
-		ethGetLogsBlockRange: 10000, // ~200ms blocks — batch more to reduce request count
-	},
-	[avalanche.id]: {
-		rpc: `https://avax-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
-		ethGetLogsBlockRange: 5000, // ~2s blocks
-	},
-	[gnosis.id]: {
-		rpc: `https://gnosis-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
-		ethGetLogsBlockRange: 5000, // ~5s blocks
-	},
-	[sonic.id]: {
-		rpc: `https://sonic-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		// Sonic produces ~1-2 blocks/s, close to the 50-blocks-per-poll ceiling at 30s. 10s gives 5 blocks/s.
-		pollingInterval: Math.min(parseInt(process.env.POLLING_INTERVAL_MS || '30000'), 10000),
-		ethGetLogsBlockRange: 5000, // ~500ms blocks
-	},
+const chains = {
+	[mainnet.name]: chain(mainnet.id, 'eth-mainnet', 12_000, 5000), // ~12s blocks, polled once per block
+	[polygon.name]: chain(polygon.id, 'polygon-mainnet', 30_000, 5000), // ~2s blocks
+	[arbitrum.name]: chain(arbitrum.id, 'arb-mainnet', 4_000, 10000), // ~250ms blocks
+	[optimism.name]: chain(optimism.id, 'opt-mainnet', 30_000, 5000), // ~2s blocks
+	[base.name]: chain(base.id, 'base-mainnet', 4_000, 10000), // ~250ms blocks
+	[gnosis.name]: chain(gnosis.id, 'gnosis-mainnet', 30_000, 5000), // ~5s blocks
+	[avalanche.name]: chain(avalanche.id, 'avax-mainnet', 30_000, 5000), // ~2s blocks
+	[sonic.name]: chain(sonic.id, 'sonic-mainnet', 10_000, 5000), // ~500ms blocks
 };
 
-export const mainnetClient = createPublicClient({
-	chain: mainnet,
-	transport: http(config[mainnet.id].rpc),
+// ### DEPLOYMENTS ###
+
+function startBlock(chainId: number, name: string): number {
+	const block = (BLOCKNUMBER as unknown as Record<number, Partial<Record<string, number>>>)[chainId]?.[name];
+	if (block === undefined) throw new Error(`No '${name}' start block on chain ${chainId}`);
+	return block;
+}
+
+/** Address and start block of one deployment. `from` if the start block is filed under another name. */
+const at = (chainId: number, name: string, from: string = name) => ({
+	address: requireAddress(chainId, name),
+	startBlock: startBlock(chainId, from),
 });
+
+/** Like `at`, for several contracts sharing one start block. */
+const many = (chainId: number, names: string[], from: string) => ({
+	address: names.map((name) => requireAddress(chainId, name)),
+	startBlock: startBlock(chainId, from),
+});
+
+// Retired chains (Frankencoin-ZCHF/Frankencoin#141) are indexed up to a fixed block: their history is needed, the
+// mainnet settlements deduct their profits. Every contract there needs the end block, otherwise the chain stays live.
+// Ponder still requests a few blocks from their RPC on every start.
+const retiredEndBlocks: Partial<Record<number, number>> = {
+	[avalanche.id]: 103280636, // 2026-12-16
+	[sonic.id]: 84188872, // 2026-12-16
+};
+
+/** One entry per sidechain. */
+const sidechains = <T extends object>(entry: (chainId: number) => T) => {
+	const bounded = (chainId: number) => ({ ...entry(chainId), endBlock: retiredEndBlocks[chainId] });
+
+	return {
+		[polygon.name]: bounded(polygon.id),
+		[arbitrum.name]: bounded(arbitrum.id),
+		[optimism.name]: bounded(optimism.id),
+		[base.name]: bounded(base.id),
+		[gnosis.name]: bounded(gnosis.id),
+		[avalanche.name]: bounded(avalanche.id),
+		[sonic.name]: bounded(sonic.id),
+	};
+};
 
 // Stablecoin swap bridges. V1 emits no events and is indexed through its source stablecoin's transfers.
 // Retired bridges are expired and stay commented out here and in `contracts`.
 // Base "VCHF Bridge 2027" is a StablecoinBridgeD18: V1 style, no events.
-// TODO: use addr[base.id].stablecoinBridgeVCHF and addr[base.id].vchfToken once @frankencoin/zchf 0.3.32 is published
-// (pending in Frankencoin-ZCHF/FrankenCoin#136).
+// TODO: use addr[base.id].stablecoinBridgeVCHF and addr[base.id].vchfToken once @frankencoin/zchf 0.3.31 is published
+// (merged in Frankencoin-ZCHF/FrankenCoin#136, not on npm yet).
 const vchfBridgeBase = '0x543308f87694442e03e4C63b7A2F90e135d90998';
 const vchfTokenBase = '0x1fcA74D9ef54a6AC80ffE7D3b14e76c4330Fd5D8';
 
@@ -114,298 +111,114 @@ const amplifiedPositionCreatedEvent = UniswapAmplifierABI.find((a) => a.type ===
 if (amplifiedPositionCreatedEvent === undefined) throw new Error('amplifiedPositionCreatedEvent not found.');
 
 export default createConfig({
-	chains: {
-		// ### NATIVE CHAIN SUPPORT ###
-		[mainnet.name]: {
-			id: mainnet.id,
-			maxRequestsPerSecond: config[mainnet.id].maxRequestsPerSecond,
-			pollingInterval: config[mainnet.id].pollingInterval,
-			ethGetLogsBlockRange: config[mainnet.id].ethGetLogsBlockRange,
-			rpc: config[mainnet.id].rpc,
-		},
-
-		// ### MULTI CHAIN SUPPORT ###
-		[polygon.name]: {
-			id: polygon.id,
-			maxRequestsPerSecond: config[polygon.id].maxRequestsPerSecond,
-			pollingInterval: config[polygon.id].pollingInterval,
-			ethGetLogsBlockRange: config[polygon.id].ethGetLogsBlockRange,
-			rpc: config[polygon.id].rpc,
-		},
-		[arbitrum.name]: {
-			id: arbitrum.id,
-			maxRequestsPerSecond: config[arbitrum.id].maxRequestsPerSecond,
-			pollingInterval: config[arbitrum.id].pollingInterval,
-			ethGetLogsBlockRange: config[arbitrum.id].ethGetLogsBlockRange,
-			rpc: config[arbitrum.id].rpc,
-		},
-		[optimism.name]: {
-			id: optimism.id,
-			maxRequestsPerSecond: config[optimism.id].maxRequestsPerSecond,
-			pollingInterval: config[optimism.id].pollingInterval,
-			ethGetLogsBlockRange: config[optimism.id].ethGetLogsBlockRange,
-			rpc: config[optimism.id].rpc,
-		},
-		[base.name]: {
-			id: base.id,
-			maxRequestsPerSecond: config[base.id].maxRequestsPerSecond,
-			pollingInterval: config[base.id].pollingInterval,
-			ethGetLogsBlockRange: config[base.id].ethGetLogsBlockRange,
-			rpc: config[base.id].rpc,
-		},
-		[avalanche.name]: {
-			id: avalanche.id,
-			maxRequestsPerSecond: config[avalanche.id].maxRequestsPerSecond,
-			pollingInterval: config[avalanche.id].pollingInterval,
-			ethGetLogsBlockRange: config[avalanche.id].ethGetLogsBlockRange,
-			rpc: config[avalanche.id].rpc,
-		},
-		[gnosis.name]: {
-			id: gnosis.id,
-			maxRequestsPerSecond: config[gnosis.id].maxRequestsPerSecond,
-			pollingInterval: config[gnosis.id].pollingInterval,
-			ethGetLogsBlockRange: config[gnosis.id].ethGetLogsBlockRange,
-			rpc: config[gnosis.id].rpc,
-		},
-		[sonic.name]: {
-			id: sonic.id,
-			maxRequestsPerSecond: config[sonic.id].maxRequestsPerSecond,
-			pollingInterval: config[sonic.id].pollingInterval,
-			ethGetLogsBlockRange: config[sonic.id].ethGetLogsBlockRange,
-			rpc: config[sonic.id].rpc,
-		},
-	},
+	chains,
 	contracts: {
+		// Minting, savings and roller contracts take one `chain` entry per deployment. Handlers are chain agnostic:
+		// adding a chain means adding its entry here (addresses and start block from `@frankencoin/zchf`).
+
 		// ### NATIVE CONTRACT ###
 		Frankencoin: {
-			// Core
 			abi: FrankencoinABI,
 			chain: {
-				[mainnet.name]: {
-					address: addr[mainnet.id].frankencoin,
-					startBlock: block[mainnet.id].frankencoin,
-				},
-				[polygon.name]: {
-					address: addr[polygon.id].ccipBridgedFrankencoin,
-					startBlock: block[polygon.id].ccipBridgedFrankencoin,
-				},
-				[arbitrum.name]: {
-					address: addr[arbitrum.id].ccipBridgedFrankencoin,
-					startBlock: block[arbitrum.id].ccipBridgedFrankencoin,
-				},
-				[optimism.name]: {
-					address: addr[optimism.id].ccipBridgedFrankencoin,
-					startBlock: block[optimism.id].ccipBridgedFrankencoin,
-				},
-				[base.name]: {
-					address: addr[base.id].ccipBridgedFrankencoin,
-					startBlock: block[base.id].ccipBridgedFrankencoin,
-				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].ccipBridgedFrankencoin,
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: addr[gnosis.id].ccipBridgedFrankencoin,
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: addr[sonic.id].ccipBridgedFrankencoin,
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
-				},
+				[mainnet.name]: at(mainnet.id, 'frankencoin'),
+				...sidechains((id) => at(id, 'ccipBridgedFrankencoin')),
 			},
 		},
 		Equity: {
-			// Core
-			chain: mainnet.name,
 			abi: EquityABI,
-			address: addr[mainnet.id].equity,
-			startBlock: block[mainnet.id].frankencoin,
+			chain: { [mainnet.name]: at(mainnet.id, 'equity', 'frankencoin') },
 		},
+		// ERC-4626 vault wrapping Equity 1:1
 		FCS: {
-			// mainnet-only ERC-4626 vault wrapping Equity 1:1
-			chain: mainnet.name,
 			abi: FCSABI,
-			address: addr[mainnet.id].fcs,
-			startBlock: block[mainnet.id].fcs,
+			chain: { [mainnet.name]: at(mainnet.id, 'fcs') },
 		},
+
+		// ### MINTING ###
 		MintingHubV1: {
-			// V1
-			chain: mainnet.name,
 			abi: MintingHubV1ABI,
-			address: addr[mainnet.id].mintingHubV1,
-			startBlock: block[mainnet.id].mintingHubV1,
+			chain: { [mainnet.name]: at(mainnet.id, 'mintingHubV1') },
 		},
 		PositionV1: {
-			// V1
-			chain: mainnet.name,
 			abi: PositionV1ABI,
-			address: factory({
-				address: addr[mainnet.id].mintingHubV1,
-				event: openPositionEventV1,
-				parameter: 'position',
-			}),
-			startBlock: block[mainnet.id].mintingHubV1,
-		},
-		MintingHubV2: {
-			// V2
-			chain: mainnet.name,
-			abi: MintingHubV2ABI,
-			address: addr[mainnet.id].mintingHubV2,
-			startBlock: block[mainnet.id].mintingHubV2,
-		},
-		PositionV2: {
-			// V2
-			chain: mainnet.name,
-			abi: PositionV2ABI,
-			address: factory({
-				address: addr[mainnet.id].mintingHubV2,
-				event: openPositionEventV2,
-				parameter: 'position',
-			}),
-			startBlock: block[mainnet.id].mintingHubV2,
-		},
-		SavingsV2: {
-			// V2
-			chain: mainnet.name,
-			abi: SavingsV2ABI,
-			address: addr[mainnet.id].savingsV2,
-			startBlock: block[mainnet.id].mintingHubV2,
-		},
-		RollerV2: {
-			// V2
-			chain: mainnet.name,
-			abi: PositionRollerV2ABI,
-			address: addr[mainnet.id].rollerV2,
-			startBlock: block[mainnet.id].mintingHubV2,
-		},
-		Leadrate: {
-			// incl. SavingsV2, SavingsReferral, BridgedSavingsReferal
-			abi: LeadrateV2ABI,
 			chain: {
 				[mainnet.name]: {
-					address: [addr[mainnet.id].savingsV2, addr[mainnet.id].savingsReferral],
-					startBlock: block[mainnet.id].mintingHubV2,
+					address: factory({
+						address: requireAddress(mainnet.id, 'mintingHubV1'),
+						event: openPositionEventV1,
+						parameter: 'position',
+					}),
+					startBlock: startBlock(mainnet.id, 'mintingHubV1'),
 				},
-				[polygon.name]: {
-					address: [addr[polygon.id].ccipBridgedSavings],
-					startBlock: block[polygon.id].ccipBridgedFrankencoin,
+			},
+		},
+		MintingHubV2: {
+			abi: MintingHubV2ABI,
+			chain: { [mainnet.name]: at(mainnet.id, 'mintingHubV2') },
+		},
+		PositionV2: {
+			abi: PositionV2ABI,
+			chain: {
+				[mainnet.name]: {
+					address: factory({
+						address: requireAddress(mainnet.id, 'mintingHubV2'),
+						event: openPositionEventV2,
+						parameter: 'position',
+					}),
+					startBlock: startBlock(mainnet.id, 'mintingHubV2'),
 				},
-				[arbitrum.name]: {
-					address: [addr[arbitrum.id].ccipBridgedSavings],
-					startBlock: block[arbitrum.id].ccipBridgedFrankencoin,
-				},
-				[optimism.name]: {
-					address: [addr[optimism.id].ccipBridgedSavings],
-					startBlock: block[optimism.id].ccipBridgedFrankencoin,
-				},
-				[base.name]: {
-					address: [addr[base.id].ccipBridgedSavings],
-					startBlock: block[base.id].ccipBridgedFrankencoin,
-				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedSavings],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: [addr[gnosis.id].ccipBridgedSavings],
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: [addr[sonic.id].ccipBridgedSavings],
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
-				},
+			},
+		},
+		SavingsV2: {
+			abi: SavingsV2ABI,
+			chain: { [mainnet.name]: at(mainnet.id, 'savingsV2', 'mintingHubV2') },
+		},
+		RollerV2: {
+			abi: PositionRollerV2ABI,
+			chain: { [mainnet.name]: at(mainnet.id, 'rollerV2', 'mintingHubV2') },
+		},
+
+		// ### SAVINGS ###
+		// incl. SavingsV2, SavingsReferral and the bridged savings
+		Leadrate: {
+			abi: LeadrateV2ABI,
+			chain: {
+				[mainnet.name]: many(mainnet.id, ['savingsV2', 'savingsReferral'], 'mintingHubV2'),
+				...sidechains((id) => many(id, ['ccipBridgedSavings'], 'ccipBridgedFrankencoin')),
 			},
 		},
 		SavingsReferral: {
-			// incl. SavingsReferral, BridgedSavingsReferral
 			abi: SavingsABI,
 			chain: {
-				[mainnet.name]: {
-					address: [addr[mainnet.id].savingsReferral],
-					startBlock: block[mainnet.id].savingsReferral,
-				},
-				[polygon.name]: {
-					address: [addr[polygon.id].ccipBridgedSavings],
-					startBlock: block[polygon.id].ccipBridgedSavings,
-				},
-				[arbitrum.name]: {
-					address: [addr[arbitrum.id].ccipBridgedSavings],
-					startBlock: block[arbitrum.id].ccipBridgedSavings,
-				},
-				[optimism.name]: {
-					address: [addr[optimism.id].ccipBridgedSavings],
-					startBlock: block[optimism.id].ccipBridgedSavings,
-				},
-				[base.name]: {
-					address: [addr[base.id].ccipBridgedSavings],
-					startBlock: block[base.id].ccipBridgedSavings,
-				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedSavings],
-					startBlock: block[avalanche.id].ccipBridgedSavings,
-				},
-				[gnosis.name]: {
-					address: [addr[gnosis.id].ccipBridgedSavings],
-					startBlock: block[gnosis.id].ccipBridgedSavings,
-				},
-				[sonic.name]: {
-					address: [addr[sonic.id].ccipBridgedSavings],
-					startBlock: block[sonic.id].ccipBridgedSavings,
-				},
+				[mainnet.name]: many(mainnet.id, ['savingsReferral'], 'savingsReferral'),
+				...sidechains((id) => many(id, ['ccipBridgedSavings'], 'ccipBridgedSavings')),
 			},
 		},
+
+		// ### GOVERNANCE ###
 		MinterGovernance: {
-			// one instance per chain (all 8)
 			abi: MinterGovernanceABI,
 			chain: {
-				[mainnet.name]: {
-					address: addr[mainnet.id].minterGovernance,
-					startBlock: block[mainnet.id].minterGovernance,
-				},
-				[polygon.name]: {
-					address: addr[polygon.id].minterGovernance,
-					startBlock: block[polygon.id].minterGovernance,
-				},
-				[arbitrum.name]: {
-					address: addr[arbitrum.id].minterGovernance,
-					startBlock: block[arbitrum.id].minterGovernance,
-				},
-				[optimism.name]: {
-					address: addr[optimism.id].minterGovernance,
-					startBlock: block[optimism.id].minterGovernance,
-				},
-				[base.name]: {
-					address: addr[base.id].minterGovernance,
-					startBlock: block[base.id].minterGovernance,
-				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].minterGovernance,
-					startBlock: block[avalanche.id].minterGovernance,
-				},
-				[gnosis.name]: {
-					address: addr[gnosis.id].minterGovernance,
-					startBlock: block[gnosis.id].minterGovernance,
-				},
-				[sonic.name]: {
-					address: addr[sonic.id].minterGovernance,
-					startBlock: block[sonic.id].minterGovernance,
-				},
+				[mainnet.name]: at(mainnet.id, 'minterGovernance'),
+				...sidechains((id) => at(id, 'minterGovernance')),
 			},
+		},
+		// votes originate on mainnet (CCIPSender) and are received on the sidechains
+		MainnetVotes: {
+			abi: MainnetVotesABI,
+			chain: { [mainnet.name]: at(mainnet.id, 'mainnetVotes') },
+		},
+		BridgedVotes: {
+			abi: BridgedVotesABI,
+			chain: sidechains((id) => at(id, 'bridgedVotes')),
 		},
 
 		// ### AMPLIFIER (mainnet + optimism) ###
 		UniswapAmplifier: {
 			abi: UniswapAmplifierABI,
 			chain: {
-				[mainnet.name]: {
-					address: addr[mainnet.id].uniswapAmplifier,
-					startBlock: block[mainnet.id].uniswapAmplifier,
-				},
-				[optimism.name]: {
-					address: addr[optimism.id].uniswapAmplifier,
-					startBlock: block[optimism.id].uniswapAmplifier,
-				},
+				[mainnet.name]: at(mainnet.id, 'uniswapAmplifier'),
+				[optimism.name]: at(optimism.id, 'uniswapAmplifier'),
 			},
 		},
 		AmplifiedPosition: {
@@ -414,161 +227,43 @@ export default createConfig({
 			chain: {
 				[mainnet.name]: {
 					address: factory({
-						address: addr[mainnet.id].uniswapAmplifier,
+						address: requireAddress(mainnet.id, 'uniswapAmplifier'),
 						event: amplifiedPositionCreatedEvent,
 						parameter: 'position',
 					}),
-					startBlock: block[mainnet.id].uniswapAmplifier,
+					startBlock: startBlock(mainnet.id, 'uniswapAmplifier'),
 				},
 				[optimism.name]: {
 					address: factory({
-						address: addr[optimism.id].uniswapAmplifier,
+						address: requireAddress(optimism.id, 'uniswapAmplifier'),
 						event: amplifiedPositionCreatedEvent,
 						parameter: 'position',
 					}),
-					startBlock: block[optimism.id].uniswapAmplifier,
+					startBlock: startBlock(optimism.id, 'uniswapAmplifier'),
 				},
 			},
 		},
 
 		// ### COMMON CONTRACTS ###
-		UniswapV3Pool: {
-			chain: mainnet.name,
-			abi: UniswapV3PoolABI,
-			address: addr[mainnet.id].uniswapPoolV3ZCHFUSDT,
-			startBlock: block[mainnet.id].uniswapPoolV3ZCHFUSDT,
-		},
-
 		ERC20: {
 			abi: erc20Abi,
 			chain: {
-				[mainnet.name]: {
-					address: [addr[mainnet.id].frankencoin, addr[mainnet.id].equity, addr[mainnet.id].fcs],
-					startBlock: block[mainnet.id].frankencoin,
-				},
-				[polygon.name]: {
-					address: [addr[polygon.id].ccipBridgedFrankencoin],
-					startBlock: block[polygon.id].ccipBridgedFrankencoin,
-				},
-				[arbitrum.name]: {
-					address: [addr[arbitrum.id].ccipBridgedFrankencoin],
-					startBlock: block[arbitrum.id].ccipBridgedFrankencoin,
-				},
-				[optimism.name]: {
-					address: [addr[optimism.id].ccipBridgedFrankencoin],
-					startBlock: block[optimism.id].ccipBridgedFrankencoin,
-				},
-				[base.name]: {
-					address: [addr[base.id].ccipBridgedFrankencoin],
-					startBlock: block[base.id].ccipBridgedFrankencoin,
-				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedFrankencoin],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: [addr[gnosis.id].ccipBridgedFrankencoin],
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: [addr[sonic.id].ccipBridgedFrankencoin],
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
-				},
+				[mainnet.name]: many(mainnet.id, ['frankencoin', 'equity', 'fcs'], 'frankencoin'),
+				...sidechains((id) => many(id, ['ccipBridgedFrankencoin'], 'ccipBridgedFrankencoin')),
 			},
 		},
 
 		// ### CROSS CHAIN SUPPORT ###
-
 		CCIPAdmin: {
 			abi: CCIPAdminABI,
 			chain: {
-				[mainnet.name]: {
-					address: addr[mainnet.id].ccipAdmin,
-					startBlock: block[mainnet.id].ccipAdmin,
-				},
-				[polygon.name]: {
-					address: addr[polygon.id].ccipAdmin,
-					startBlock: block[polygon.id].ccipBridgedFrankencoin,
-				},
-				[arbitrum.name]: {
-					address: addr[arbitrum.id].ccipAdmin,
-					startBlock: block[arbitrum.id].ccipBridgedFrankencoin,
-				},
-				[optimism.name]: {
-					address: addr[optimism.id].ccipAdmin,
-					startBlock: block[optimism.id].ccipBridgedFrankencoin,
-				},
-				[base.name]: {
-					address: addr[base.id].ccipAdmin,
-					startBlock: block[base.id].ccipBridgedFrankencoin,
-				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].ccipAdmin,
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: addr[gnosis.id].ccipAdmin,
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: addr[sonic.id].ccipAdmin,
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
-				},
+				[mainnet.name]: at(mainnet.id, 'ccipAdmin'),
+				...sidechains((id) => at(id, 'ccipAdmin', 'ccipBridgedFrankencoin')),
 			},
 		},
-
-		// Note: MainnetVotes/BridgedVotes break this section's usual "all-multichain-map" pattern —
-		// MainnetVotes is single-instance mainnet-only (like Equity/FCS above), and BridgedVotes is the
-		// first contract in this codebase deployed on the 7 L2s with mainnet deliberately excluded.
-		MainnetVotes: {
-			// mainnet-only, single instance, CCIPSender (auto-deployed by FCS's constructor)
-			chain: mainnet.name,
-			abi: MainnetVotesABI,
-			address: addr[mainnet.id].mainnetVotes,
-			startBlock: block[mainnet.id].mainnetVotes,
-		},
-
-		BridgedVotes: {
-			// one instance per L2 (7 chains — NOT mainnet), CCIPReceiver
-			abi: BridgedVotesABI,
-			chain: {
-				[polygon.name]: {
-					address: addr[polygon.id].bridgedVotes,
-					startBlock: block[polygon.id].bridgedVotes,
-				},
-				[arbitrum.name]: {
-					address: addr[arbitrum.id].bridgedVotes,
-					startBlock: block[arbitrum.id].bridgedVotes,
-				},
-				[optimism.name]: {
-					address: addr[optimism.id].bridgedVotes,
-					startBlock: block[optimism.id].bridgedVotes,
-				},
-				[base.name]: {
-					address: addr[base.id].bridgedVotes,
-					startBlock: block[base.id].bridgedVotes,
-				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].bridgedVotes,
-					startBlock: block[avalanche.id].bridgedVotes,
-				},
-				[gnosis.name]: {
-					address: addr[gnosis.id].bridgedVotes,
-					startBlock: block[gnosis.id].bridgedVotes,
-				},
-				[sonic.name]: {
-					address: addr[sonic.id].bridgedVotes,
-					startBlock: block[sonic.id].bridgedVotes,
-				},
-				// no [mainnet.name] entry — BridgedVotes is not deployed on mainnet, see MainnetVotes above
-			},
-		},
-
 		CCIPBridgedAccounting: {
 			abi: BridgeAccountingABI,
-			chain: mainnet.name,
-			address: addr[mainnet.id].ccipBridgeAccounting,
-			startBlock: block[mainnet.id].ccipBridgeAccounting,
+			chain: { [mainnet.name]: at(mainnet.id, 'ccipBridgeAccounting') },
 		},
 
 		// ### STABLECOIN SWAP BRIDGES ###
@@ -584,10 +279,10 @@ export default createConfig({
 				},
 				// retired: XCHF (expired 2024-10-26) and VCHF (expired 2026-04-15)
 				// [mainnet.name]: {
-				// 	address: [addr[mainnet.id].xchfToken, addr[mainnet.id].vchfToken],
+				// 	address: [ADDRESS[mainnet.id].xchfToken, ADDRESS[mainnet.id].vchfToken],
 				// 	filter: {
 				// 		event: 'Transfer',
-				// 		args: { to: [addr[mainnet.id].stablecoinBridgeXCHF, addr[mainnet.id].stablecoinBridgeVCHF] },
+				// 		args: { to: [ADDRESS[mainnet.id].stablecoinBridgeXCHF, ADDRESS[mainnet.id].stablecoinBridgeVCHF] },
 				// 	},
 				// 	startBlock: 18451571,
 				// },
@@ -603,56 +298,35 @@ export default createConfig({
 				},
 				// retired: XCHF (expired 2024-10-26) and VCHF (expired 2026-04-15)
 				// [mainnet.name]: {
-				// 	address: [addr[mainnet.id].xchfToken, addr[mainnet.id].vchfToken],
+				// 	address: [ADDRESS[mainnet.id].xchfToken, ADDRESS[mainnet.id].vchfToken],
 				// 	filter: {
 				// 		event: 'Transfer',
-				// 		args: { from: [addr[mainnet.id].stablecoinBridgeXCHF, addr[mainnet.id].stablecoinBridgeVCHF] },
+				// 		args: { from: [ADDRESS[mainnet.id].stablecoinBridgeXCHF, ADDRESS[mainnet.id].stablecoinBridgeVCHF] },
 				// 	},
 				// 	startBlock: 18451571,
 				// },
 			},
 		},
 		StablecoinBridgeV2: {
-			chain: mainnet.name,
 			abi: StablecoinBridgeV2ABI,
-			address: [addr[mainnet.id].stablecoinBridgeCHFAU],
-			startBlock: 24842253,
+			chain: { [mainnet.name]: { address: [requireAddress(mainnet.id, 'stablecoinBridgeCHFAU')], startBlock: 24842253 } },
 		},
 
 		TransferReference: {
 			abi: mergeAbis([TransferReferenceABI, CrossChainReferenceABI]),
 			chain: {
+				[mainnet.name]: many(mainnet.id, ['transferReference'], 'transferReference'),
+				...sidechains((id) => many(id, ['ccipBridgedFrankencoin'], 'ccipBridgedFrankencoin')),
+			},
+		},
+	},
+	blocks: {
+		// State of open positions, see src/PositionSnapshot.ts. One entry per chain with minting.
+		OpenPositions: {
+			chain: {
 				[mainnet.name]: {
-					address: [addr[mainnet.id].transferReference],
-					startBlock: block[mainnet.id].transferReference,
-				},
-				[polygon.name]: {
-					address: [addr[polygon.id].ccipBridgedFrankencoin],
-					startBlock: block[polygon.id].ccipBridgedFrankencoin,
-				},
-				[arbitrum.name]: {
-					address: [addr[arbitrum.id].ccipBridgedFrankencoin],
-					startBlock: block[arbitrum.id].ccipBridgedFrankencoin,
-				},
-				[optimism.name]: {
-					address: [addr[optimism.id].ccipBridgedFrankencoin],
-					startBlock: block[optimism.id].ccipBridgedFrankencoin,
-				},
-				[base.name]: {
-					address: [addr[base.id].ccipBridgedFrankencoin],
-					startBlock: block[base.id].ccipBridgedFrankencoin,
-				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedFrankencoin],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
-				[gnosis.name]: {
-					address: [addr[gnosis.id].ccipBridgedFrankencoin],
-					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: [addr[sonic.id].ccipBridgedFrankencoin],
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
+					startBlock: 'latest',
+					interval: 5, // ~1 minute
 				},
 			},
 		},

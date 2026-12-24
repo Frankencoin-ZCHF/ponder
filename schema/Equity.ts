@@ -3,12 +3,13 @@ import { onchainTable, primaryKey } from 'ponder';
 export const EquityDelegation = onchainTable(
 	'EquityDelegation',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		owner: t.hex().notNull(),
 		delegatedTo: t.hex().notNull(),
 	}),
 	(table) => ({
 		pk: primaryKey({
-			columns: [table.owner],
+			columns: [table.chainId, table.owner],
 		}),
 	})
 );
@@ -16,6 +17,7 @@ export const EquityDelegation = onchainTable(
 export const EquityTrade = onchainTable(
 	'EquityTrade',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		kind: t.text().notNull(),
 		count: t.bigint().notNull(),
 		trader: t.hex().notNull(),
@@ -27,7 +29,7 @@ export const EquityTrade = onchainTable(
 	}),
 	(table) => ({
 		pk: primaryKey({
-			columns: [table.trader, table.created, table.kind, table.count],
+			columns: [table.chainId, table.trader, table.created, table.kind, table.count],
 		}),
 	})
 );
@@ -35,12 +37,13 @@ export const EquityTrade = onchainTable(
 export const EquityTradeChart = onchainTable(
 	'EquityTradeChart',
 	(t) => ({
+		chainId: t.integer().notNull(),
 		timestamp: t.bigint().notNull(),
 		lastPrice: t.bigint().notNull(),
 	}),
 	(table) => ({
 		pk: primaryKey({
-			columns: [table.timestamp],
+			columns: [table.chainId, table.timestamp],
 		}),
 	})
 );
