@@ -27,7 +27,7 @@ DATABASE_URL=postgres://...
 ```bash
 yarn dev          # development (live reload, no UI)
 yarn dev:ui       # development with Ponder UI
-yarn start        # production, new schema run_<unix time>; resume with --schema <name>
+yarn start        # production. Schema per Railway deployment (restarts resume); locally a new run_<unix time>
 yarn codegen      # regenerate types after schema changes
 yarn typecheck    # TypeScript check
 ```

@@ -24,7 +24,7 @@ Create `.env.local` from `.env.example`:
 ```bash
 yarn dev          # Development with live reload (disables UI)
 yarn dev:ui       # Development with Ponder UI
-yarn start        # Production, new schema run_<unix time>; resume with --schema <name>
+yarn start        # Production. Schema per Railway deployment (restarts resume); locally a new run_<unix time>
 yarn codegen      # Regenerate types after schema/config changes
 yarn typecheck    # TypeScript check
 yarn lint         # ESLint
