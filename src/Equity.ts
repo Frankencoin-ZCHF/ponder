@@ -3,6 +3,7 @@ import { CommonEcosystem, EquityDelegation, EquityTrade, EquityTradeChart } from
 import { Address } from 'viem';
 import { recordEquity } from './lib/EcosystemDaily';
 import { touch } from './lib/SyncState';
+import { normalizeAddress } from './utils/format';
 
 /*
 Events
@@ -14,7 +15,7 @@ Equity:Delegation
 ponder.on('Equity:Trade', async ({ event, context }) => {
 	await touch(context, event, 'equity');
 
-	const trader: Address = event.args.who;
+	const trader: Address = normalizeAddress(event.args.who);
 	const amount: bigint = event.args.totPrice;
 	const shares: bigint = event.args.amount;
 	const price: bigint = event.args.newprice;
@@ -112,10 +113,10 @@ ponder.on('Equity:Delegation', async ({ event, context }) => {
 		.insert(EquityDelegation)
 		.values({
 			chainId: context.chain.id,
-			owner: event.args.from,
-			delegatedTo: event.args.to,
+			owner: normalizeAddress(event.args.from),
+			delegatedTo: normalizeAddress(event.args.to),
 		})
-		.onConflictDoUpdate((current) => ({
-			delegatedTo: event.args.to,
+		.onConflictDoUpdate(() => ({
+			delegatedTo: normalizeAddress(event.args.to),
 		}));
 });
