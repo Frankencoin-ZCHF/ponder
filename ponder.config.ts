@@ -40,7 +40,7 @@ const chain = <const Id extends number>(id: Id, alchemyNetwork: string, pollingI
 });
 
 const chains = {
-	[mainnet.name]: chain(mainnet.id, 'eth-mainnet', 30_000, 5000), // ~12s blocks
+	[mainnet.name]: chain(mainnet.id, 'eth-mainnet', 12_000, 5000), // ~12s blocks, polled once per block
 	[polygon.name]: chain(polygon.id, 'polygon-mainnet', 30_000, 5000), // ~2s blocks
 	[arbitrum.name]: chain(arbitrum.id, 'arb-mainnet', 4_000, 10000), // ~250ms blocks
 	[optimism.name]: chain(optimism.id, 'opt-mainnet', 30_000, 5000), // ~2s blocks

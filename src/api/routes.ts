@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lte, replaceBigInts } from 'ponder';
+import { and, asc, desc, eq, inArray, lte, replaceBigInts } from 'ponder';
 import { db } from 'ponder:api';
 import schema from 'ponder:schema';
 import { Context, Hono } from 'hono';
@@ -8,6 +8,7 @@ import { chainAddresses, zchfAddress } from '../lib/Chain';
 import { normalizeAddress } from '../utils/format';
 import { buildEcosystemHistory } from './ecosystem';
 import { buildYearlyReport, YearEnd } from './report';
+import { createStateWatcher, parseHash, snapshot } from './state';
 import { buildSupplyHistory, downsample, SupplyInterval } from './supply';
 
 // Slim read endpoints. All take an optional `chainId`, without it they cover every chain.
@@ -32,7 +33,31 @@ function addressParam(value: string | undefined): Address | undefined | null {
 	return isAddress(value, { strict: false }) ? normalizeAddress(value) : null;
 }
 
-routes.get('/state', cached, async (c) => json(c, await db.select().from(schema.SyncState)));
+const STATE_CHECK_MS = 500;
+const MAX_WAIT_SECONDS = 60;
+
+// ordered, so that the hash changes only with the content
+const readState = async () =>
+	snapshot(
+		JSON.stringify(
+			replaceBigInts(await db.select().from(schema.SyncState).orderBy(asc(schema.SyncState.chainId), asc(schema.SyncState.domain)), String)
+		)
+	);
+const stateWatcher = createStateWatcher(readState, STATE_CHECK_MS);
+
+// `since`: the ETag of the last response. With `wait` (seconds, at most 60) the request returns as soon as the state
+// differs from it, or after `wait` with the unchanged state. Without `since` it returns the current state at once.
+routes.get('/state', cached, async (c) => {
+	const sinceParam = c.req.query('since');
+	const since = sinceParam === undefined ? undefined : parseHash(sinceParam);
+	const wait = numberParam(c.req.query('wait'));
+	if (since === null) return bad(c, 'since must be the ETag of a previous response');
+	if (wait === null) return bad(c, 'invalid wait');
+
+	const waitMs = Math.min(wait ?? 0, MAX_WAIT_SECONDS) * 1000;
+	const state = since === undefined ? await readState() : await stateWatcher.waitForChange(since, waitMs, c.req.raw.signal);
+	return c.body(state.body, 200, { 'Content-Type': 'application/json', ETag: `"${state.hash}"` });
+});
 
 routes.get('/tokens', cached, async (c) => {
 	const chainId = numberParam(c.req.query('chainId'));

@@ -43,7 +43,9 @@ A run over mainnet positions, savings, profit and loss, and FPS/FCS transfers on
 
 ## Getting indexer state into the API
 
-**Poll `/state`.** The API polls `/state` (the `SyncState` rows, about once a second) and refetches only the domains whose row differs. Readiness stays with Ponder's own `/ready`.
+**Long poll `/state`.** The API calls `/state?since=<ETag>&wait=<seconds>` (at most 60) with the ETag of its last response. The indexer answers at once if the `SyncState` rows differ from it, otherwise as soon as they change (checked every 500 ms, one shared loop for all waiting requests) or after `wait` with the unchanged state. The API then refetches only the domains whose row differs. Without `since`, `/state` returns the current rows at once.
+
+During backfill the state changes with almost every batch, so the API should long poll only once Ponder's own `/ready` returns 200, and poll slowly before that. Data reaches the database once per polling interval of a chain: 12 s on mainnet, 4 s on Arbitrum and Base, 30 s on Polygon, Optimism and Gnosis.
 
 `/sql` and its live queries are disabled, because anyone could send expensive queries to the public endpoint. A webhook from the indexer is not proposed either. Indexing functions run again on every reindex and reorg, so calls would repeat; a slow receiver would stall indexing; lost calls would need their own retry; and the API would need an authenticated inbound endpoint.
 
