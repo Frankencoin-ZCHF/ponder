@@ -26,7 +26,7 @@ The app is out of scope: it will be rebuilt and migrated separately, so the back
 | Multi-chain | Addresses resolve through the event's chain (`src/lib/Chain.ts`) |
 | Indexes | Owner, collateral, status, account and transfer columns |
 | Ponder | 0.18.10, needs Node 22.12 or newer. On first start it migrates `ponder_sync` to `ponder_rpc_cache_1` |
-| Endpoints | `/state`, `/tokens`, `/positions` (addresses), `/positions/details`, `/supply/{zchf,fps,fcs}?interval=day\|week\|month`, `/ecosystem/daily`, `/sql` |
+| Endpoints | `/state`, `/tokens`, `/positions` (addresses), `/positions/details`, `/supply/{zchf,fps,fcs}?interval=day\|week\|month`, `/ecosystem/daily`. No `/sql`: arbitrary public queries could tie up the database |
 
 ### Consequences for consumers
 
@@ -43,11 +43,9 @@ A run over mainnet positions, savings, profit and loss, and FPS/FCS transfers on
 
 ## Getting indexer state into the API
 
-**Push without webhooks.** The API opens a live query on `SyncState` (`/sql/live`, server-sent events). The indexer pushes when the result changes. The API then refetches only the domains whose row differs.
+**Poll `/state`.** The API polls `/state` (the `SyncState` rows, about once a second) and refetches only the domains whose row differs. Readiness stays with Ponder's own `/ready`.
 
-A webhook from the indexer is not proposed. Indexing functions run again on every reindex and reorg, so calls would repeat; a slow receiver would stall indexing; lost calls would need their own retry; and the API would need an authenticated inbound endpoint. With live queries the API connects outward and simply reconnects.
-
-A slow poll of `/state` (about once a minute) remains as the fallback, and is the only source during backfill.
+`/sql` and its live queries are disabled, because anyone could send expensive queries to the public endpoint. A webhook from the indexer is not proposed either. Indexing functions run again on every reindex and reorg, so calls would repeat; a slow receiver would stall indexing; lost calls would need their own retry; and the API would need an authenticated inbound endpoint.
 
 ### Sync classes
 
@@ -77,7 +75,7 @@ Checked on 2026-12-16 against an independent replay of the chain logs: all 989 h
 
 ## API (next)
 
-1. Sync layer: live query, one job per dataset, paginated reads.
+1. Sync layer: poll `/state`, one job per dataset, paginated reads.
 2. Move to the new tables. Sum `CommonEcosystem` over chains.
 3. Drop the per-minute position RPC calls and the Postgres copy of total supply; both now come from the indexer.
 4. Slim endpoints: address lists, detail on demand, paginated transfers instead of the full list.
