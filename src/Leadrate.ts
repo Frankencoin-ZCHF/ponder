@@ -83,7 +83,7 @@ ponder.on('Leadrate:RateProposed', async ({ event, context }) => {
 		chainId,
 		created: updated,
 		blockheight: event.block.number,
-		count: status.counterRateChanged,
+		count: status.counterRateProposed,
 		module,
 		txHash: event.transaction.hash,
 		proposer,
