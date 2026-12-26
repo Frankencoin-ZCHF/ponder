@@ -30,7 +30,7 @@ export const MainnetVotesSynced = onchainTable(
 	})
 );
 
-// CCIP-receive side (7 L2s): BridgedVotes._ccipReceive -> FCSVotesReceived
+// CCIP-receive side (5 L2s): BridgedVotes._ccipReceive -> FCSVotesReceived
 export const BridgedVotesReceived = onchainTable(
 	'BridgedVotesReceived',
 	(t) => ({

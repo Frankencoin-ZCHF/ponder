@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Ponder-based blockchain indexer for Frankencoin (ZCHF). Indexes events from Ethereum mainnet and 7 L2s (Polygon, Arbitrum, Optimism, Base, Avalanche, Gnosis, Sonic) and exposes data via a GraphQL API.
+Ponder-based blockchain indexer for Frankencoin (ZCHF). Indexes events from Ethereum mainnet and 5 L2s (Polygon, Arbitrum, Optimism, Base, Gnosis) and exposes data via a GraphQL API.
 
 **Ponder:** 0.17.9 · **ABIs/addresses:** `@frankencoin/zchf`  
 **Deployments:** `ponder.frankencoin.com` (main) · `ponder.test.frankencoin.com` (test)
@@ -16,6 +16,7 @@ Create `.env.local` from `.env.example`:
 | Variable                  | Default | Description                                                               |
 | ------------------------- | ------- | ------------------------------------------------------------------------- |
 | `ALCHEMY_RPC_KEY`         | —       | **Required.** Alchemy API key for all RPC endpoints                       |
+| `FALLBACK_RPC_URL_<chainId>` | — | Optional second RPC provider for a chain, e.g. `FALLBACK_RPC_URL_1` |
 | `DATABASE_URL`            | —       | Postgres URL. Omit to use SQLite                                          |
 | `PORT`                    | `42069` | Server port                                                               |
 | `MAX_REQUESTS_PER_SECOND` | `10`    | RPC rate limit                                                            |
@@ -27,7 +28,7 @@ Create `.env.local` from `.env.example`:
 ```bash
 yarn dev          # Development with live reload (disables UI)
 yarn dev:ui       # Development with Ponder UI
-yarn start        # Production
+yarn start        # Production. Schema per Railway deployment (restarts resume); locally a new run_<unix time>
 yarn codegen      # Regenerate types after schema/config changes
 yarn typecheck    # TypeScript check
 yarn lint         # ESLint
@@ -43,7 +44,7 @@ Single config file. Chain settings (RPC, rate limit, polling, block ranges, star
 - **Start blocks are critical** — wrong start blocks cause full-chain scans. Check `ponder.config.ts` before adding contracts.
 - `ethGetLogsBlockRange`: 5000 for most chains, 10000 for Arbitrum (fast blocks).
 - Factory-discovered contracts: positions from `PositionOpened` on MintingHub, `AmplifiedPosition` clones from `AmplifiedPositionCreated` on `UniswapAmplifier`.
-- **FCS/governance contracts** (`FCS`, `MinterGovernance`, `MainnetVotes` on mainnet; `MinterGovernance`, `BridgedVotes` on all 7 L2s) share one `startFCSGovernance` block per chain — same deploy tx via `GovernanceFactory`. ABIs and addresses come from `@frankencoin/zchf`, not vendored locally.
+- **FCS/governance contracts** (`FCS`, `MinterGovernance`, `MainnetVotes` on mainnet; `MinterGovernance`, `BridgedVotes` on all 5 L2s) share one `startFCSGovernance` block per chain — same deploy tx via `GovernanceFactory`. ABIs and addresses come from `@frankencoin/zchf`, not vendored locally.
 
 ### Schema (`schema/` → `ponder.schema.ts`)
 
@@ -98,7 +99,7 @@ ponder.on('Contract:EventName', async ({ event, context }) => {
 | `StablecoinBridgeStatus` / `StablecoinBridgeHistory`  | Swap bridge state and per-log history, amounts in ZCHF units. V1 history is approximate      |
 | `CommonEcosystem`                                      | Key-value store for global aggregates (profits, losses, earnings per FPS, etc.)              |
 | `FCSWrapped`/`FCSDeposit`/etc.                         | FCS (ERC-4626 vault wrapping Equity 1:1) mint/burn and deposit/withdraw events, mainnet-only |
-| `MinterGovernanceMinterAnnounced`                      | Minter proposals via the governance-factory-deployed `MinterGovernance`, all 8 chains        |
+| `MinterGovernanceMinterAnnounced`                      | Minter proposals via the governance-factory-deployed `MinterGovernance`, all 6 chains        |
 | `FCSDelegation` / `BridgedVotesReceived`               | FCS vote delegation and CCIP-synced cross-chain vote totals                                  |
 
 ## Key Patterns

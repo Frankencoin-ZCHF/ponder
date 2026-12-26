@@ -1,6 +1,6 @@
 import { onchainTable, primaryKey } from 'ponder';
 
-// MinterGovernance is deployed on all 8 chains (mainnet + 7 L2s).
+// MinterGovernance is deployed on all 6 indexed chains (mainnet + 5 L2s).
 
 export const MinterGovernanceMinterAnnounced = onchainTable(
 	'MinterGovernanceMinterAnnounced',

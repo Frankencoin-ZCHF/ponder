@@ -1,5 +1,5 @@
 import { createConfig, factory, mergeAbis } from 'ponder';
-import { arbitrum, avalanche, base, gnosis, mainnet, optimism, polygon, sonic } from 'viem/chains';
+import { arbitrum, base, gnosis, mainnet, optimism, polygon } from 'viem/chains';
 import { createPublicClient, erc20Abi, http } from 'viem';
 import {
 	ADDRESS,
@@ -31,10 +31,17 @@ import {
 export const addr = ADDRESS;
 export const block = BLOCKNUMBER;
 
+/** Alchemy, plus an optional second provider from `FALLBACK_RPC_URL_<chainId>`. Ponder spreads requests over all URLs. */
+const rpcUrls = (chainId: number, alchemyNetwork: string): string[] => {
+	const fallback = process.env[`FALLBACK_RPC_URL_${chainId}`];
+	return [`https://${alchemyNetwork}.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`, ...(fallback ? [fallback] : [])];
+};
+
+// Avalanche and Sonic are retired (Frankencoin-ZCHF/Frankencoin#141) and not indexed.
 export const config = {
 	// core deployment
 	[mainnet.id]: {
-		rpc: `https://eth-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
+		rpc: rpcUrls(mainnet.id, 'eth-mainnet'),
 		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
 		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
 		ethGetLogsBlockRange: 5000, // ~12s blocks
@@ -42,13 +49,13 @@ export const config = {
 
 	// multichain support
 	[polygon.id]: {
-		rpc: `https://polygon-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
+		rpc: rpcUrls(polygon.id, 'polygon-mainnet'),
 		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
 		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
 		ethGetLogsBlockRange: 5000, // ~2s blocks
 	},
 	[arbitrum.id]: {
-		rpc: `https://arb-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
+		rpc: rpcUrls(arbitrum.id, 'arb-mainnet'),
 		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
 		// Ponder's realtime sync ingests at most 50 blocks per poll. Arbitrum produces ~4 blocks/s,
 		// so with a 30s poll (1.7 blocks/s ceiling) it falls behind permanently. 4s gives 12.5 blocks/s.
@@ -56,13 +63,13 @@ export const config = {
 		ethGetLogsBlockRange: 10000, // ~250ms blocks — batch more to reduce request count
 	},
 	[optimism.id]: {
-		rpc: `https://opt-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
+		rpc: rpcUrls(optimism.id, 'opt-mainnet'),
 		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
 		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
 		ethGetLogsBlockRange: 5000, // ~2s blocks
 	},
 	[base.id]: {
-		rpc: `https://base-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
+		rpc: rpcUrls(base.id, 'base-mainnet'),
 		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
 		// Base moved from 2s to 200ms blocks (~5 blocks/s; verified on-chain 2026-11-09). Ponder's realtime sync
 		// ingests at most 50 blocks per poll, so the 30s default (1.7 blocks/s ceiling) fell permanently behind
@@ -70,30 +77,17 @@ export const config = {
 		pollingInterval: Math.min(parseInt(process.env.POLLING_INTERVAL_MS || '30000'), 4000),
 		ethGetLogsBlockRange: 10000, // ~200ms blocks — batch more to reduce request count
 	},
-	[avalanche.id]: {
-		rpc: `https://avax-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
-		ethGetLogsBlockRange: 5000, // ~2s blocks
-	},
 	[gnosis.id]: {
-		rpc: `https://gnosis-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
+		rpc: rpcUrls(gnosis.id, 'gnosis-mainnet'),
 		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
 		pollingInterval: parseInt(process.env.POLLING_INTERVAL_MS || '30000'),
 		ethGetLogsBlockRange: 5000, // ~5s blocks
-	},
-	[sonic.id]: {
-		rpc: `https://sonic-mainnet.g.alchemy.com/v2/${process.env.ALCHEMY_RPC_KEY}`,
-		maxRequestsPerSecond: parseInt(process.env.MAX_REQUESTS_PER_SECOND || '10'),
-		// Sonic produces ~1-2 blocks/s, close to the 50-blocks-per-poll ceiling at 30s. 10s gives 5 blocks/s.
-		pollingInterval: Math.min(parseInt(process.env.POLLING_INTERVAL_MS || '30000'), 10000),
-		ethGetLogsBlockRange: 5000, // ~500ms blocks
 	},
 };
 
 export const mainnetClient = createPublicClient({
 	chain: mainnet,
-	transport: http(config[mainnet.id].rpc),
+	transport: http(config[mainnet.id].rpc[0]),
 });
 
 // Stablecoin swap bridges. V1 emits no events and is indexed through its source stablecoin's transfers.
@@ -153,26 +147,12 @@ export default createConfig({
 			ethGetLogsBlockRange: config[base.id].ethGetLogsBlockRange,
 			rpc: config[base.id].rpc,
 		},
-		[avalanche.name]: {
-			id: avalanche.id,
-			maxRequestsPerSecond: config[avalanche.id].maxRequestsPerSecond,
-			pollingInterval: config[avalanche.id].pollingInterval,
-			ethGetLogsBlockRange: config[avalanche.id].ethGetLogsBlockRange,
-			rpc: config[avalanche.id].rpc,
-		},
 		[gnosis.name]: {
 			id: gnosis.id,
 			maxRequestsPerSecond: config[gnosis.id].maxRequestsPerSecond,
 			pollingInterval: config[gnosis.id].pollingInterval,
 			ethGetLogsBlockRange: config[gnosis.id].ethGetLogsBlockRange,
 			rpc: config[gnosis.id].rpc,
-		},
-		[sonic.name]: {
-			id: sonic.id,
-			maxRequestsPerSecond: config[sonic.id].maxRequestsPerSecond,
-			pollingInterval: config[sonic.id].pollingInterval,
-			ethGetLogsBlockRange: config[sonic.id].ethGetLogsBlockRange,
-			rpc: config[sonic.id].rpc,
 		},
 	},
 	contracts: {
@@ -201,17 +181,9 @@ export default createConfig({
 					address: addr[base.id].ccipBridgedFrankencoin,
 					startBlock: block[base.id].ccipBridgedFrankencoin,
 				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].ccipBridgedFrankencoin,
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
 				[gnosis.name]: {
 					address: addr[gnosis.id].ccipBridgedFrankencoin,
 					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: addr[sonic.id].ccipBridgedFrankencoin,
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
 				},
 			},
 		},
@@ -303,17 +275,9 @@ export default createConfig({
 					address: [addr[base.id].ccipBridgedSavings],
 					startBlock: block[base.id].ccipBridgedFrankencoin,
 				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedSavings],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
 				[gnosis.name]: {
 					address: [addr[gnosis.id].ccipBridgedSavings],
 					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: [addr[sonic.id].ccipBridgedSavings],
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
 				},
 			},
 		},
@@ -341,17 +305,9 @@ export default createConfig({
 					address: [addr[base.id].ccipBridgedSavings],
 					startBlock: block[base.id].ccipBridgedSavings,
 				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedSavings],
-					startBlock: block[avalanche.id].ccipBridgedSavings,
-				},
 				[gnosis.name]: {
 					address: [addr[gnosis.id].ccipBridgedSavings],
 					startBlock: block[gnosis.id].ccipBridgedSavings,
-				},
-				[sonic.name]: {
-					address: [addr[sonic.id].ccipBridgedSavings],
-					startBlock: block[sonic.id].ccipBridgedSavings,
 				},
 			},
 		},
@@ -379,17 +335,9 @@ export default createConfig({
 					address: addr[base.id].minterGovernance,
 					startBlock: block[base.id].minterGovernance,
 				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].minterGovernance,
-					startBlock: block[avalanche.id].minterGovernance,
-				},
 				[gnosis.name]: {
 					address: addr[gnosis.id].minterGovernance,
 					startBlock: block[gnosis.id].minterGovernance,
-				},
-				[sonic.name]: {
-					address: addr[sonic.id].minterGovernance,
-					startBlock: block[sonic.id].minterGovernance,
 				},
 			},
 		},
@@ -462,17 +410,9 @@ export default createConfig({
 					address: [addr[base.id].ccipBridgedFrankencoin],
 					startBlock: block[base.id].ccipBridgedFrankencoin,
 				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedFrankencoin],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
 				[gnosis.name]: {
 					address: [addr[gnosis.id].ccipBridgedFrankencoin],
 					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: [addr[sonic.id].ccipBridgedFrankencoin],
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
 				},
 			},
 		},
@@ -502,24 +442,16 @@ export default createConfig({
 					address: addr[base.id].ccipAdmin,
 					startBlock: block[base.id].ccipBridgedFrankencoin,
 				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].ccipAdmin,
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
 				[gnosis.name]: {
 					address: addr[gnosis.id].ccipAdmin,
 					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: addr[sonic.id].ccipAdmin,
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
 				},
 			},
 		},
 
 		// Note: MainnetVotes/BridgedVotes break this section's usual "all-multichain-map" pattern —
 		// MainnetVotes is single-instance mainnet-only (like Equity/FCS above), and BridgedVotes is the
-		// first contract in this codebase deployed on the 7 L2s with mainnet deliberately excluded.
+		// first contract in this codebase deployed on the 5 L2s with mainnet deliberately excluded.
 		MainnetVotes: {
 			// mainnet-only, single instance, CCIPSender (auto-deployed by FCS's constructor)
 			chain: mainnet.name,
@@ -529,7 +461,7 @@ export default createConfig({
 		},
 
 		BridgedVotes: {
-			// one instance per L2 (7 chains — NOT mainnet), CCIPReceiver
+			// one instance per L2 (5 chains — NOT mainnet), CCIPReceiver
 			abi: BridgedVotesABI,
 			chain: {
 				[polygon.name]: {
@@ -548,17 +480,9 @@ export default createConfig({
 					address: addr[base.id].bridgedVotes,
 					startBlock: block[base.id].bridgedVotes,
 				},
-				[avalanche.name]: {
-					address: addr[avalanche.id].bridgedVotes,
-					startBlock: block[avalanche.id].bridgedVotes,
-				},
 				[gnosis.name]: {
 					address: addr[gnosis.id].bridgedVotes,
 					startBlock: block[gnosis.id].bridgedVotes,
-				},
-				[sonic.name]: {
-					address: addr[sonic.id].bridgedVotes,
-					startBlock: block[sonic.id].bridgedVotes,
 				},
 				// no [mainnet.name] entry — BridgedVotes is not deployed on mainnet, see MainnetVotes above
 			},
@@ -642,17 +566,9 @@ export default createConfig({
 					address: [addr[base.id].ccipBridgedFrankencoin],
 					startBlock: block[base.id].ccipBridgedFrankencoin,
 				},
-				[avalanche.name]: {
-					address: [addr[avalanche.id].ccipBridgedFrankencoin],
-					startBlock: block[avalanche.id].ccipBridgedFrankencoin,
-				},
 				[gnosis.name]: {
 					address: [addr[gnosis.id].ccipBridgedFrankencoin],
 					startBlock: block[gnosis.id].ccipBridgedFrankencoin,
-				},
-				[sonic.name]: {
-					address: [addr[sonic.id].ccipBridgedFrankencoin],
-					startBlock: block[sonic.id].ccipBridgedFrankencoin,
 				},
 			},
 		},
