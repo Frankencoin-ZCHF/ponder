@@ -193,6 +193,7 @@ ponder.on('Frankencoin:MinterApplied', async ({ event, context }) => {
 		}));
 
 	// upsert minter mapping
+	// @dev: a vetoed minter can be proposed again. Ponder skips `undefined` in updates, only `null` clears the veto.
 	await context.db
 		.insert(FrankencoinMinter)
 		.values({
@@ -212,10 +213,10 @@ ponder.on('Frankencoin:MinterApplied', async ({ event, context }) => {
 			applyMessage: event.args.message,
 			applyDate: event.block.timestamp,
 			suggestor: event.transaction.from,
-			denyDate: undefined,
-			denyMessage: undefined,
-			denyTxHash: undefined,
-			vetor: undefined,
+			denyDate: null,
+			denyMessage: null,
+			denyTxHash: null,
+			vetor: null,
 		}));
 });
 
