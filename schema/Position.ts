@@ -102,7 +102,7 @@ export const MintingUpdate = onchainTable(
 		basePremiumPPM: t.integer(), // V2 only
 		riskPremiumPPM: t.integer(), // V2 only
 		reserveContribution: t.integer().notNull(),
-		feeTimeframe: t.integer().notNull(),
+		feeTimeframe: t.bigint().notNull(), // seconds, position durations have no upper limit
 		feePPM: t.integer().notNull(),
 		feePaid: t.bigint().notNull(),
 	}),

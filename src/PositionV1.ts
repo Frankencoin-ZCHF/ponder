@@ -93,7 +93,8 @@ ponder.on('PositionV1:MintingUpdate', async ({ event, context }) => {
 	const getFeePPM = function (): bigint {
 		const OneYear = 60 * 60 * 24 * 365;
 		const calc: number = (getFeeTimeframe() * missingPositionData.annualInterestPPM) / OneYear;
-		return BigInt(Math.floor(calc));
+		// capped at 100%, a mint with a higher fee reverts
+		return BigInt(Math.min(1_000_000, Math.floor(calc)));
 	};
 
 	const getFeePaid = function (amount: bigint): bigint {
@@ -127,7 +128,7 @@ ponder.on('PositionV1:MintingUpdate', async ({ event, context }) => {
 		mintedAdjusted,
 		annualInterestPPM: missingPositionData.annualInterestPPM,
 		reserveContribution: missingPositionData.reserveContribution,
-		feeTimeframe: getFeeTimeframe(),
+		feeTimeframe: BigInt(getFeeTimeframe()),
 		feePPM: parseInt(getFeePPM().toString()),
 		feePaid: mintedAdjusted > 0n ? getFeePaid(mintedAdjusted) : 0n,
 	});

@@ -68,7 +68,8 @@ ponder.on('PositionV2:MintingUpdate', async ({ event, context }) => {
 
 	const OneYear = 60 * 60 * 24 * 365;
 	const feeTimeframe = Math.floor(parseInt(position.expiration.toString()) - parseInt(event.block.timestamp.toString()));
-	const feePPM = BigInt(Math.floor((feeTimeframe * annualInterestPPM) / OneYear));
+	// capped at 100%, like calculateFee() in the contract
+	const feePPM = BigInt(Math.min(1_000_000, Math.floor((feeTimeframe * annualInterestPPM) / OneYear)));
 	const getFeePaid = (amount: bigint): bigint => (feePPM * amount) / 1_000_000n;
 
 	const resolvedOwner = await resolvePositionOwner(
@@ -96,7 +97,7 @@ ponder.on('PositionV2:MintingUpdate', async ({ event, context }) => {
 		basePremiumPPM: baseRatePPM,
 		riskPremiumPPM: riskPremiumPPM,
 		reserveContribution: position.reserveContribution,
-		feeTimeframe,
+		feeTimeframe: BigInt(feeTimeframe),
 		feePPM: parseInt(feePPM.toString()),
 	};
 
