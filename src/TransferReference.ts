@@ -2,8 +2,7 @@ import { ponder, Context } from 'ponder:registry';
 import { CommonEcosystem, TransferReference } from 'ponder:schema';
 import { Address, Hash, Hex, zeroAddress } from 'viem';
 import { normalizeAddress } from './utils/format';
-import { getCCIPV2Recipient } from './lib/CCIPV2Recipient';
-import { getCCIPV16Recipient } from './lib/CCIPV16Recipient';
+import { getCCIPRecipient } from './lib/CCIPRecipient';
 import { touch } from './lib/SyncState';
 
 /*
@@ -121,11 +120,6 @@ ponder.on(
 	}
 );
 
-// CCIPSendRequested (CCIP v1.2/v1.5) — recipient at ABI slot index 3
-const CCIPSendRequested = '0xd0c3c799bf9e2639de44391e7f524d229b2b55f5b1ea94b2bf7da42f7243dddd';
-
-// @dev: extracts the recipient address from the CCIP event in the same transaction;
-// supports CCIP v2 and v1.6 (both decoded and checked against the transfer event), and CCIPSendRequested (v1.2/v1.5, slot 3)
 async function getTargetAddress(
 	client: Context['client'],
 	hash: Hash,
@@ -134,46 +128,12 @@ async function getTargetAddress(
 	sender: Address
 ): Promise<Address> {
 	const tx = await client.getTransactionReceipt({ hash });
-	for (const log of tx.logs) {
-		const recipient = getCCIPV2Recipient(log, targetChain, indexedRecipient, sender);
-		if (recipient !== undefined) return normalizeAddress(recipient);
-	}
-	for (const log of tx.logs) {
-		const recipient = getCCIPV16Recipient(log, targetChain, indexedRecipient, sender);
-		if (recipient !== undefined) return normalizeAddress(recipient);
-	}
+	const recipient = getCCIPRecipient(tx.logs, targetChain, indexedRecipient, sender);
 
-	let slotIndex: number | undefined;
-	let logData: string | undefined;
-
-	for (const log of tx.logs) {
-		if (log.topics.includes(CCIPSendRequested as never)) {
-			slotIndex = 3;
-			logData = log.data;
-			break;
-		}
-	}
-
-	if (slotIndex === undefined || !logData) {
-		console.warn(`No CCIP event found in transaction ${hash}, storing zero address`);
+	if (recipient === undefined) {
+		console.warn(`No matching CCIP event found in transaction ${hash}, storing zero address`);
 		return zeroAddress;
 	}
 
-	// 2 (0x prefix) + 64*slotIndex (skip preceding 32-byte slots) + 24 (12-byte zero padding before address)
-	const offset = 2 + 64 * slotIndex + 24;
-	const addressLength = 40;
-
-	if (logData.length < offset + addressLength) {
-		throw new Error(
-			`Insufficient data in CCIP event for transaction ${hash}: expected at least ${offset + addressLength} chars, got ${logData.length}`
-		);
-	}
-
-	const extracted = logData.slice(offset, offset + addressLength);
-
-	if (!/^[0-9a-fA-F]{40}$/.test(extracted)) {
-		throw new Error(`Invalid address extracted from CCIP data in transaction ${hash}: ${extracted}`);
-	}
-
-	return normalizeAddress(`0x${extracted}`);
+	return normalizeAddress(recipient);
 }

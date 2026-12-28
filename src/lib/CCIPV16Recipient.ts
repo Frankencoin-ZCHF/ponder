@@ -1,5 +1,6 @@
-import { decodeEventLog, encodeAbiParameters, keccak256, parseAbi, toEventSelector } from 'viem';
+import { decodeEventLog, parseAbi, toEventSelector } from 'viem';
 import type { Address, Hex, Log } from 'viem';
+import { matchesRecipient } from './CCIPRecipientHash';
 
 // Chainlink CCIP v1.6 OnRamp event (topic 0x192442a2...). The message is decoded with its ABI, so the receiver is found
 // wherever it sits, no matter how long `data` or the other dynamic fields are.
@@ -34,12 +35,11 @@ export function getCCIPV16Recipient(
 	}
 	if (message.sender.toLowerCase() !== sender.toLowerCase()) return undefined;
 
-	// EVM receivers are abi.encode(address), 32 bytes; the indexed `to` column only represents EVM addresses.
+	// EVM receivers are abi.encode(address) or the 20 raw bytes; the indexed `to` column only represents EVM addresses.
 	const receiver = message.receiver.toLowerCase();
-	if (receiver.length !== 2 + 64 || !receiver.startsWith('0x' + '0'.repeat(24))) return undefined;
+	const isPadded = receiver.length === 2 + 64 && receiver.startsWith('0x' + '0'.repeat(24));
+	if (!isPadded && receiver.length !== 2 + 40) return undefined;
 
 	const recipient = `0x${receiver.slice(-40)}` as Address;
-	const recipientHash = keccak256(encodeAbiParameters([{ type: 'address' }], [recipient]));
-	if (recipientHash.toLowerCase() !== indexedRecipient.toLowerCase()) return undefined;
-	return recipient;
+	return matchesRecipient(recipient, indexedRecipient) ? recipient : undefined;
 }
