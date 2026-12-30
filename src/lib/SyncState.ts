@@ -2,6 +2,7 @@ import { type Context } from 'ponder:registry';
 import { SyncState } from 'ponder:schema';
 
 export type SyncDomain =
+	| 'allowances'
 	| 'amplifier'
 	| 'bridges'
 	| 'ccip'

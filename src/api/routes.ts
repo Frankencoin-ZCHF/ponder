@@ -70,6 +70,38 @@ routes.get('/tokens', cached, async (c) => {
 	return json(c, rows);
 });
 
+routes.get('/allowances', cached, async (c) => {
+	const token = c.req.query('token')?.toUpperCase();
+	const owner = addressParam(c.req.query('owner'));
+	const spender = addressParam(c.req.query('spender'));
+	const chainId = numberParam(c.req.query('chainId'));
+	const limit = numberParam(c.req.query('limit') ?? String(MAX_BATCH));
+	const offset = numberParam(c.req.query('offset') ?? '0');
+	if (owner === null) return bad(c, 'invalid owner');
+	if (spender === null) return bad(c, 'invalid spender');
+	if (token !== undefined && !['ZCHF', 'FPS', 'FCS'].includes(token)) return bad(c, 'token must be ZCHF, FPS or FCS');
+	if (chainId === null) return bad(c, 'invalid chainId');
+	if (limit == null || limit < 1 || limit > MAX_BATCH) return bad(c, 'invalid limit');
+	if (offset == null) return bad(c, 'invalid offset');
+
+	const a = schema.FrankencoinAllowance;
+	const rows = await db
+		.select()
+		.from(a)
+		.where(
+			and(
+				owner && eq(a.owner, owner),
+				spender && eq(a.spender, spender),
+				token === undefined ? undefined : eq(a.token, token),
+				chainId === undefined ? undefined : eq(a.chainId, chainId)
+			)
+		)
+		.orderBy(asc(a.owner), asc(a.chainId), asc(a.spender), asc(a.tokenAddress))
+		.limit(limit + 1)
+		.offset(offset);
+	return json(c, { items: rows.slice(0, limit), nextOffset: rows.length > limit ? offset + limit : null });
+});
+
 // Address list only, details come from /positions/details
 routes.get('/positions', cached, async (c) => {
 	const chainId = numberParam(c.req.query('chainId'));

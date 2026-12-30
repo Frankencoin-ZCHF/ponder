@@ -1,5 +1,45 @@
 import { index, onchainTable, primaryKey } from 'ponder';
 
+// Keep pairs even after the explicit allowance reaches zero.
+export const FrankencoinAllowance = onchainTable(
+	'FrankencoinAllowance',
+	(t) => ({
+		chainId: t.integer().notNull(),
+		token: t.text().notNull(),
+		tokenAddress: t.hex().notNull(),
+		owner: t.hex().notNull(),
+		spender: t.hex().notNull(),
+		amount: t.bigint().notNull(),
+		updated: t.bigint().notNull(),
+		txHash: t.hex().notNull(),
+	}),
+	(table) => ({
+		pk: primaryKey({ columns: [table.owner, table.chainId, table.spender, table.tokenAddress] }),
+		spender: index().on(table.spender, table.chainId, table.owner, table.tokenAddress),
+	})
+);
+
+export const FrankencoinApproval = onchainTable(
+	'FrankencoinApproval',
+	(t) => ({
+		chainId: t.integer().notNull(),
+		token: t.text().notNull(),
+		tokenAddress: t.hex().notNull(),
+		blockNumber: t.bigint().notNull(),
+		logIndex: t.integer().notNull(),
+		owner: t.hex().notNull(),
+		spender: t.hex().notNull(),
+		amount: t.bigint().notNull(),
+		created: t.bigint().notNull(),
+		txHash: t.hex().notNull(),
+	}),
+	(table) => ({
+		pk: primaryKey({ columns: [table.chainId, table.blockNumber, table.logIndex] }),
+		owner: index().on(table.owner, table.created),
+		spender: index().on(table.spender, table.created),
+	})
+);
+
 // status
 
 export const ERC20Status = onchainTable(

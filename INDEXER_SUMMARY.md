@@ -123,13 +123,11 @@ Both stored in analytics tables for historical tracking.
 ---
 
 ### ERC20 Tracking
-`ERC20Status`, `ERC20Mint`, `ERC20Burn`, `ERC20TotalSupply`, `ERC20Balance`, `ERC20BalanceMapping`
+Transfers, balances, supply and approvals are tracked for ZCHF, FPS and FCS on Ethereum mainnet and for bridged ZCHF on the configured sidechains.
 
-Tracks ZCHF and FPS (equity) across all chains.
-
-`ERC20TotalSupply` is day-bucketed (one row per day per chain). The API uses this table to reconstruct cross-chain total supply history: for each timestamp, supply per chain is merged via carry-forward logic — the last known supply for each chain is propagated forward until the next event.
-
-`ERC20BalanceMapping` tracks cumulative mint/burn per account for balance reconstruction.
+- `ERC20Status` stores token supply and event counts. `TokenSupplyDaily` records daily supply, mint and burn amounts per chain and token.
+- `ERC20Balance` records transfers and resulting balances. `ERC20BalanceMapping` stores each account’s balance and cumulative mint and burn amounts.
+- `FrankencoinAllowance` stores the latest explicit allowance per chain, token, owner and spender, including zero amounts. `FrankencoinApproval` records the full `Approval` event history.
 
 ---
 
